@@ -223,6 +223,7 @@ xcodebuild test \
   -derivedDataPath "$output_dir/DerivedData" \
   -destination "platform=iOS Simulator,id=$primary_simulator_id" \
   -parallel-testing-enabled NO \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
   -resultBundlePath "$output_dir/WuzzlerTests.xcresult" \
   2>&1 | tee "$output_dir/test.log"
 xcrun simctl shutdown "$primary_simulator_id" >/dev/null 2>&1 || true
@@ -251,6 +252,7 @@ run_ui_smoke() {
       -derivedDataPath "$output_dir/DerivedData" \
       -destination "platform=iOS Simulator,id=$simulator_id" \
       -parallel-testing-enabled NO \
+      -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
       -only-testing:WuzzlerUITests/AuthGateUITests/testAuthenticatedShellShowsThreeFloatingTabsAndGames \
       -only-testing:WuzzlerUITests/DailyGameUITests \
       -only-testing:WuzzlerUITests/DiagoneLayoutUITests \

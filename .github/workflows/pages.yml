@@ -7,6 +7,7 @@ on:
       - 'Docs/**'
       - 'Scripts/export_content_manifest.py'
       - 'Scripts/validate_puzzles.py'
+      - 'Wuzzler/Assets.xcassets/AppIcon.appiconset/AppIcon.png'
       - 'Wuzzler/Games/**/Puzzles/**'
   workflow_dispatch:
 
@@ -31,6 +32,7 @@ jobs:
           mkdir -p _site
           cp Docs/.nojekyll Docs/index.html _site/
           cp -R Docs/assets Docs/privacy Docs/support _site/
+          cp Wuzzler/Assets.xcassets/AppIcon.appiconset/AppIcon.png _site/assets/app-icon.png
           Scripts/export_content_manifest.py \
             --minimum-future-days 30 \
             --output _site/content/v1/puzzles.json

@@ -2,6 +2,8 @@ import SwiftUI
 
 struct HomeView: View {
     let onGameSelected: (GameLaunch) -> Void
+    @Environment(\.horizontalSizeClass) private var widthClass
+    private var compact: Bool { widthClass == .compact }
 
     @State private var availability: [GameType: Bool] = [:]
     @State private var statuses: [GameType: PlayCardStatus] = [:]
@@ -11,12 +13,13 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
+                VStack(spacing: compact ? 14 : 18) {
                     playHeader
 
                     ForEach(GameType.allCases) { game in
                         PlayGameCard(
                             gameType: game,
+                            compact: compact,
                             date: max(PuzzleDay.firstDay, PuzzleDay.today),
                             status: statuses[game] ?? .play,
                             isAvailable: availability[game] ?? false,
@@ -27,8 +30,7 @@ struct HomeView: View {
                 }
                 .frame(maxWidth: 700)
                 .padding(.horizontal, 20)
-                .padding(.top, 18)
-                .padding(.bottom, 18)
+                .padding(.vertical, compact ? 12 : 18)
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
@@ -50,26 +52,33 @@ struct HomeView: View {
         }
     }
 
+    private var archiveButton: some View {
+        NavigationLink {
+            ArchiveView(onGameSelected: onGameSelected)
+        } label: {
+            Label("Archive", systemImage: "calendar")
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(Color.wuzzlerSurface.opacity(0.92), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("play-archive-button")
+    }
+
     private var playHeader: some View {
-        VStack(spacing: 22) {
-            VStack(spacing: 8) {
-                WuzzlerWordmark()
-                    .frame(maxWidth: .infinity)
-
-                HStack {
-                    Spacer()
-
-                    NavigationLink {
-                        ArchiveView(onGameSelected: onGameSelected)
-                    } label: {
-                        Label("Archive", systemImage: "calendar")
-                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(Color.wuzzlerSurface.opacity(0.92), in: Capsule())
+        VStack(spacing: compact ? 12 : 22) {
+            ViewThatFits(in: .horizontal) {
+                if compact {
+                    HStack(spacing: 0) {
+                        WuzzlerWordmark()
+                        Spacer(minLength: 8)
+                        archiveButton.fixedSize()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("play-archive-button")
+                }
+                VStack(spacing: 8) {
+                    WuzzlerWordmark()
+                    archiveButton.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
 
@@ -83,7 +92,7 @@ struct HomeView: View {
             .multilineTextAlignment(.center)
             .accessibilityElement(children: .combine)
         }
-        .padding(.bottom, 8)
+        .padding(.bottom, compact ? 0 : 8)
     }
 
     private var playMessage: String {
@@ -158,15 +167,29 @@ private enum PlayCardStatus: Equatable {
 
 private struct PlayGameCard: View {
     let gameType: GameType
+    let compact: Bool
     let date: Date
     let status: PlayCardStatus
     let isAvailable: Bool
     let onTap: () -> Void
 
+    private var dateLabel: some View {
+        Text(Self.cardDateFormatter.string(from: date))
+            .font(.system(.subheadline, design: .rounded, weight: .bold))
+    }
+
+    private var statusLabel: some View {
+        Label(status.title, systemImage: status.symbol)
+            .font(.system(.caption, design: .rounded, weight: .bold))
+            .padding(.horizontal, 10)
+            .frame(minHeight: 30)
+            .background(Color.wuzzlerCardText.opacity(0.12), in: Capsule())
+    }
+
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: compact ? 12 : 16) {
+                VStack(alignment: .leading, spacing: compact ? 6 : 9) {
                     Text(gameType.displayName)
                         .font(.system(.title2, design: .rounded, weight: .heavy))
                         .lineLimit(2)
@@ -179,24 +202,29 @@ private struct PlayGameCard: View {
 
                     Spacer(minLength: 4)
 
-                    Text(Self.cardDateFormatter.string(from: date))
-                        .font(.system(.subheadline, design: .rounded, weight: .bold))
-
-                    Label(status.title, systemImage: status.symbol)
-                        .font(.system(.caption, design: .rounded, weight: .bold))
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 30)
-                        .background(Color.wuzzlerCardText.opacity(0.12), in: Capsule())
+                    ViewThatFits(in: .horizontal) {
+                        if compact {
+                            HStack(spacing: 10) {
+                                dateLabel
+                                statusLabel
+                            }
+                            .fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            dateLabel
+                            statusLabel
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 GameCardArtwork(gameType: gameType)
-                    .frame(width: 86, height: 96)
+                    .frame(width: compact ? 76 : 86, height: compact ? 86 : 96)
                     .accessibilityHidden(true)
             }
             .foregroundStyle(Color.wuzzlerCardText)
-            .padding(20)
-            .frame(maxWidth: .infinity, minHeight: 176, alignment: .leading)
+            .padding(compact ? 16 : 20)
+            .frame(maxWidth: .infinity, minHeight: compact ? 152 : 176, alignment: .leading)
             .background(gameType.cardColor, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }

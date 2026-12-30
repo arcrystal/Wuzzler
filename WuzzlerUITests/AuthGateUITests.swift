@@ -36,6 +36,10 @@ final class AuthGateUITests: XCTestCase {
         XCTAssertTrue(element("play-game-card-rhymeAGrams", in: app).exists)
         XCTAssertTrue(element("play-game-card-tumblePuns", in: app).exists)
         XCTAssertTrue(element("play-archive-button", in: app).exists)
+        if app.frame.height >= 850 {
+            let lastCard = element("play-game-card-tumblePuns", in: app)
+            XCTAssertLessThanOrEqual(lastCard.frame.maxY, element("main-tab-play", in: app).frame.minY)
+        }
     }
 
     func testMeAndFriendsDestinationsAreReachable() {
