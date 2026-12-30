@@ -650,7 +650,12 @@ public final class GameEngine: ObservableObject {
         "BANGER", "DANGER", "MANGER", "RANGER", "FINDER", "PEEPER", "WEEPER",
         "GRIVET", "PRIVET", "RAMBLE", "HISSER", "ORCHIL", "BUFFET", "LOVELY",
         "PARSON", "SNARLY", "ZOSTER", "THRONG", "MEEKLY", "ABJECT", "LISTER",
-        "GRANGE", "ROCKER"
+        "GRANGE", "ROCKER", "CAGING", "CAKING", "CANING", "CAPING", "CAWING",
+        "CARPED", "CARTED", "HENGES", "LARKER", "CHERTY", "DAWNED", "FAWNED",
+        "LAWNED", "PAWNED", "YELLED", "ZOMBIS", "BAKERS", "OUTRAN", "GRABBY",
+        "CATNAP", "DUMBER", "BESTER", "WESTER", "AGEIST", "HIGGLE", "BEEPER",
+        "DEEPER", "MUDDER", "NOOSES", "HUNTED", "PISSER", "ORCHIS", "TOASTS",
+        "PUNKER", "FICKLY", "YAKKED", "LASTER", "ROCKED", "POCKED"
     ]
 
     static func acceptsRow(_ word: String, expected: String, row: Int) -> Bool {

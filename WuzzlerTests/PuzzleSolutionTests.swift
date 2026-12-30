@@ -46,6 +46,16 @@ final class PuzzleSolutionTests: XCTestCase {
             XCTAssertFalse(game.isSolved)
             XCTAssertLessThan(game.correctAnswerIndices.count, 4)
         }
+
+        // An entirely different rhyme is valid when it uses the same tiles.
+        let otherDate = try XCTUnwrap(PuzzleDay.date(fromPuzzleKey: "03/06/2027"))
+        let other = RhymeAGramsEngine(puzzle: RhymeAGramsPuzzleLibrary.loadPuzzle(for: otherDate))
+        for (index, word) in ["BOOS", "DEWS", "HEWS", "OOZE"].enumerated() {
+            other.updateAnswer(at: index, to: word)
+        }
+        XCTAssertTrue(other.isSolved)
+        other.updateAnswer(at: 2, to: "HOSE")
+        XCTAssertFalse(other.isSolved)
     }
 
     func testTumblePunAlternativesPreserveShadedLettersAndFinalClue() throws {
@@ -89,9 +99,11 @@ final class PuzzleSolutionTests: XCTestCase {
 
     func testAlternativeDiagoneLetters() throws {
         for (day, row, alternative) in [
-            ("01/04/2027", 0, "WEALTH"), ("01/19/2027", 0, "WATERY"),
-            ("02/02/2027", 2, "POPESS"), ("02/03/2027", 0, "EATERY"),
-            ("02/05/2027", 0, "ZESTER"), ("02/14/2027", 2, "QUAVER")
+            ("01/01/2027", 2, "CAGING"), ("01/04/2027", 0, "WEALTH"),
+            ("01/14/2027", 0, "DAWNED"), ("01/19/2027", 0, "WATERY"),
+            ("01/30/2027", 4, "CATNAP"), ("02/02/2027", 2, "POPESS"),
+            ("02/03/2027", 0, "EATERY"), ("02/05/2027", 0, "ZESTER"),
+            ("02/14/2027", 2, "QUAVER"), ("02/18/2027", 0, "DEEPER")
         ] {
             let game = try placedBoard(day)
             var letters = diagonal(game.puzzleRowWords)

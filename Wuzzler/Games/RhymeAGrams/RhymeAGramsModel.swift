@@ -96,7 +96,25 @@ class RhymeAGramsEngine {
         ["EYED", "HIDE", "TIED", "VIED"],
         ["CARE", "HAIR", "MARE", "PARE"],
         ["CARE", "HARE", "MARE", "PAIR"],
-        ["BARE", "DARE", "FAIR", "TEAR"]
+        ["BARE", "DARE", "FAIR", "TEAR"],
+        ["CRAM", "JAMB", "LAMB", "SPAM"],
+        ["HALL", "MAUL", "TALL", "WALL"],
+        ["MAIN", "PAIN", "SANE", "VANE"],
+        ["BATE", "FETE", "MATE", "SATE"],
+        ["DEAR", "NEAR", "SERE", "VEER"],
+        ["BEAT", "FEAT", "METE", "SEAT"],
+        ["BEAT", "FEET", "HEAT", "METE"],
+        ["BEET", "FEAT", "HEAT", "METE"],
+        ["LODE", "OWED", "ROAD", "TOED"],
+        ["LODE", "OWED", "RODE", "TOAD"],
+        ["BOWS", "DOZE", "HOES", "OWES"],
+        ["BOWS", "DOZE", "HOES", "WOES"],
+        ["BOWS", "DOZE", "HOSE", "OWES"],
+        ["BLEU", "DREW", "STEW", "TRUE"],
+        ["FEUD", "MOOD", "ROOD", "SUED"],
+        ["BOOT", "COOT", "LUTE", "SUIT"],
+        ["BOOS", "DEWS", "HEWS", "OOZE"],
+        ["FUSE", "HUES", "LOSE", "RUES"]
     ]
 
     private lazy var acceptedSolutions: [Set<String>] = {
