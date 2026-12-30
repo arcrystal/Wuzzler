@@ -79,6 +79,29 @@ final class DailyGameUITests: XCTestCase {
         XCTAssertTrue(item("main-tab-play", in: app).waitForExistence(timeout: 6))
     }
 
+    private func checkFirstSharePreview(in app: XCUIApplication) {
+        let share = app.buttons["Share Results"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 12))
+        reveal(share, in: app)
+        share.tap()
+
+        // The sheet used to present empty text on the first tap after a solve.
+        let preview = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Wuzzler — RhymeAGram")
+        ).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 12))
+        let close = app.buttons["Close"].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        capture("First share preview")
+        close.tap()
+        // The system sheet can still be animating when its preview first appears.
+        if !preview.waitForNonExistence(timeout: 3), close.isHittable {
+            close.tap()
+        }
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 8))
+    }
+
     func testPrelaunchAndExpiredDatesStayLocked() {
         for day in ["2026-12-31", "2029-01-01"] {
             let app = launch(day: day)
@@ -118,6 +141,7 @@ final class DailyGameUITests: XCTestCase {
         app.buttons["Back"].tap()
         app.buttons["Resume"].tap()
         enter("IMELIMEMIMETIME", in: app)
+        checkFirstSharePreview(in: app)
         assertComplete(app)
     }
 

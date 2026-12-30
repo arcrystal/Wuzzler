@@ -32,7 +32,6 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
     @State private var gameCleared: Bool = false
     @State private var showTutorial: Bool = false
     @State private var showShareSheet: Bool = false
-    @State private var shareText: String = ""
     @State private var confettiTrigger: Int = 0
     @State private var showPersonalBest: Bool = false
     @State private var showMilestone: Bool = false
@@ -262,7 +261,6 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
                         .monospacedDigit()
 
                     Button {
-                        shareText = shareCardBuilder(viewModel)
                         showShareSheet = true
                     } label: {
                         Label("Share Results", systemImage: "square.and.arrow.up")
@@ -305,7 +303,7 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
             }
         }
         .sheet(isPresented: $showShareSheet) {
-            ShareActivityView(items: [shareText])
+            ShareActivityView(items: [shareCardBuilder(viewModel)])
         }
     }
 
