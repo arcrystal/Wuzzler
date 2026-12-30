@@ -23,13 +23,13 @@ final class DiagoneLayoutUITests: XCTestCase {
         let app = XCUIApplication()
         openDiagone(in: app)
         let board = app.otherElements["diagone-board"]
-        let chip = app.buttons["diagone-chip-p1"].firstMatch
+        let chip = app.buttons.matching(identifier: "diagone-chip-p1")
         let target = board.coordinate(withNormalizedOffset: CGVector(dx: 5.5 / 6, dy: 0.5 / 6))
-        let origin = chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let origin = chip.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         origin.press(forDuration: 0.25, thenDragTo: target)
-        XCTAssertTrue(chip.waitForValue("placed"))
+        XCTAssertTrue(chip.waitForValue("placed"), "Dragging to the board should place chip p1")
         target.press(forDuration: 0.25, thenDragTo: origin)
-        XCTAssertTrue(chip.waitForValue("available"))
+        XCTAssertTrue(chip.waitForValue("available"), "Dragging back should return chip p1 to the tray")
     }
 
     func testTappingPlacedDiagoneChipReturnsItToTray() {
@@ -37,15 +37,15 @@ final class DiagoneLayoutUITests: XCTestCase {
         openDiagone(in: app, launchArguments: ["-WuzzlerUITestPlaceDiagoneP1"])
 
         let board = app.otherElements["diagone-board"]
-        let chip = app.buttons["diagone-chip-p1"].firstMatch
+        let chip = app.buttons.matching(identifier: "diagone-chip-p1")
         XCTAssertTrue(board.waitForExistence(timeout: 4))
-        XCTAssertTrue(chip.waitForValue("placed"))
+        XCTAssertTrue(chip.waitForValue("placed"), "The seeded chip should be on the board")
 
         let topRightTarget = board.coordinate(withNormalizedOffset: CGVector(dx: 5.5 / 6.0, dy: 0.5 / 6.0))
         topRightTarget.tap()
 
-        XCTAssertTrue(chip.waitForValue("available"))
-        XCTAssertTrue(chip.isHittable)
+        XCTAssertTrue(chip.waitForValue("available"), "Tapping should return chip p1 to the tray")
+        XCTAssertTrue(chip.firstMatch.isHittable)
     }
 
     private func openDiagone(in app: XCUIApplication, launchArguments: [String] = []) {
@@ -80,12 +80,11 @@ final class DiagoneLayoutUITests: XCTestCase {
     }
 }
 
-private extension XCUIElement {
+private extension XCUIElementQuery {
     func waitForValue(_ expectedValue: String) -> Bool {
-        // A single accessibility snapshot on a loaded CI simulator can take
-        // over four seconds even when the chip has already reached its target.
-        let predicate = NSPredicate(format: "exists == true AND value == %@", expectedValue)
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: self)
-        return XCTWaiter.wait(for: [expectation], timeout: 12) == .completed
+        // Resolve the chip identifier and state in one accessibility snapshot.
+        // Reading exists and value separately stalled on loaded CI simulators.
+        matching(NSPredicate(format: "value == %@", expectedValue))
+            .firstMatch.waitForExistence(timeout: 20)
     }
 }
