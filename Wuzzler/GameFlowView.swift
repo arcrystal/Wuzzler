@@ -395,6 +395,7 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
         .padding(.leading, 16)
         .padding(.trailing, 8)
         .padding(.vertical, 4)
+        .avoidingWindowControls()
         .background(Color.boardCell.opacity(0.1))
     }
 }

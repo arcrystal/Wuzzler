@@ -3,6 +3,7 @@ import SwiftUI
 struct HomeView: View {
     let onGameSelected: (GameLaunch) -> Void
     @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var compact: Bool { widthClass == .compact }
 
     @State private var availability: [GameType: Bool] = [:]
@@ -58,6 +59,7 @@ struct HomeView: View {
         } label: {
             Label("Archive", systemImage: "calendar")
                 .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
                 .background(Color.wuzzlerSurface.opacity(0.92), in: Capsule())
@@ -66,21 +68,32 @@ struct HomeView: View {
         .accessibilityIdentifier("play-archive-button")
     }
 
+    @ViewBuilder
+    private var archiveHeader: some View {
+        if compact && !dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    WuzzlerWordmark()
+                    Spacer(minLength: 8)
+                    archiveButton.fixedSize()
+                }
+                stackedArchiveHeader
+            }
+        } else {
+            stackedArchiveHeader
+        }
+    }
+
+    private var stackedArchiveHeader: some View {
+        VStack(spacing: 8) {
+            WuzzlerWordmark()
+            archiveButton.frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
     private var playHeader: some View {
         VStack(spacing: compact ? 12 : 22) {
-            ViewThatFits(in: .horizontal) {
-                if compact {
-                    HStack(spacing: 0) {
-                        WuzzlerWordmark()
-                        Spacer(minLength: 8)
-                        archiveButton.fixedSize()
-                    }
-                }
-                VStack(spacing: 8) {
-                    WuzzlerWordmark()
-                    archiveButton.frame(maxWidth: .infinity, alignment: .trailing)
-                }
-            }
+            archiveHeader.avoidingWindowControls()
 
             VStack(spacing: 4) {
                 Text("\(StreakManager.greeting).")
@@ -166,6 +179,7 @@ private enum PlayCardStatus: Equatable {
 }
 
 private struct PlayGameCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let gameType: GameType
     let compact: Bool
     let date: Date
@@ -192,7 +206,7 @@ private struct PlayGameCard: View {
                 VStack(alignment: .leading, spacing: compact ? 6 : 9) {
                     Text(gameType.displayName)
                         .font(.system(.title2, design: .rounded, weight: .heavy))
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Text(gameType.description)
                         .font(.system(.subheadline, design: .rounded))
@@ -218,9 +232,11 @@ private struct PlayGameCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                GameCardArtwork(gameType: gameType)
-                    .frame(width: compact ? 76 : 86, height: compact ? 86 : 96)
-                    .accessibilityHidden(true)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    GameCardArtwork(gameType: gameType)
+                        .frame(width: compact ? 76 : 86, height: compact ? 86 : 96)
+                        .accessibilityHidden(true)
+                }
             }
             .foregroundStyle(Color.wuzzlerCardText)
             .padding(compact ? 16 : 20)

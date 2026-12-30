@@ -5,6 +5,7 @@ struct LeaderboardsView: View {
     @State private var revision = 0
     @State private var loadedID: String?
     @EnvironmentObject private var gameCenter: GameCenterService
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var selectedLeaderboard: WuzzlerLeaderboard = .sweepDaily
     @State private var selectedAudience: LeaderboardAudience = .friends
@@ -22,6 +23,7 @@ struct LeaderboardsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header
+                        .avoidingWindowControls()
                     if gameCenter.isAuthenticated {
                         audienceControl
                         leaderboardControl
@@ -51,7 +53,10 @@ struct LeaderboardsView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Friends")
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
@@ -59,8 +64,7 @@ struct LeaderboardsView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
-
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Button(gameCenter.isAuthenticated ? "Manage" : "Sign In") {
                 if gameCenter.isAuthenticated {
@@ -71,7 +75,7 @@ struct LeaderboardsView: View {
             }
             .font(.system(.subheadline, design: .rounded, weight: .semibold))
             .frame(minHeight: 44)
-            .accessibilityLabel("Manage friends in Game Center")
+            .accessibilityLabel(gameCenter.isAuthenticated ? "Manage friends in Game Center" : "Sign in to Game Center")
         }
     }
 
@@ -97,7 +101,10 @@ struct LeaderboardsView: View {
     }
 
     private var audienceControl: some View {
-        HStack(spacing: 4) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
             ForEach(LeaderboardAudience.allCases) { audience in
                 textChoice(
                     audience.title,
@@ -109,7 +116,7 @@ struct LeaderboardsView: View {
             }
         }
         .padding(4)
-        .background(Color.primary.opacity(0.06), in: Capsule())
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 26))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Leaderboard audience")
     }
@@ -161,11 +168,14 @@ struct LeaderboardsView: View {
     }
 
     private var rankingsCard: some View {
-        VStack(spacing: 0) {
-            HStack {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout())
+        return VStack(spacing: 0) {
+            layout {
                 Text(selectedLeaderboard.title)
                     .font(.system(.title3, design: .rounded, weight: .bold))
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Open Game Center") {
                     gameCenter.showLeaderboard(selectedLeaderboard, audience: selectedAudience)
                 }
@@ -258,24 +268,30 @@ struct LeaderboardsView: View {
 
 private struct LeaderboardRankingRow: View {
     let row: LeaderboardRow
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        let vertical = dynamicTypeSize.isAccessibilitySize
+        let layout = vertical
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             Text("\(row.rank)")
                 .font(.system(.headline, design: .rounded, weight: .bold).monospacedDigit())
                 .foregroundStyle(row.isLocalPlayer ? Color.diagoneAccent : Color.secondary)
-                .frame(width: 40, alignment: .center)
+                .frame(minWidth: vertical ? nil : 40)
 
             Text(row.playerName)
                 .font(.body.weight(row.isLocalPlayer ? .bold : .regular))
-                .lineLimit(1)
-
-            Spacer(minLength: 12)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(row.formattedScore)
                 .font(.body.weight(row.isLocalPlayer ? .semibold : .regular).monospacedDigit())
                 .foregroundStyle(row.isLocalPlayer ? Color.primary : Color.secondary)
+                .layoutPriority(1)
         }
+        .padding(.vertical, 8)
         .padding(.horizontal, 16)
         .frame(minHeight: 54)
         .background(row.isLocalPlayer ? Color.diagoneAccent.opacity(0.12) : Color.clear)

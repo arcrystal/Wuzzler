@@ -41,6 +41,28 @@ final class DailyGameUITests: XCTestCase {
         add(attachment)
     }
 
+    // Keep iPhone play in portrait. On iPad, exercise actual window-size
+    // changes during the same solve and check that the controls stay usable.
+    private func rotateTablet(_ app: XCUIApplication, to orientation: UIDeviceOrientation, capture name: String) {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        XCUIDevice.shared.orientation = orientation
+        let resized = NSPredicate { _, _ in
+            let size = app.windows.firstMatch.frame.size
+            return size.width > 0 && size.height > 0 && (size.width > size.height) == orientation.isLandscape
+        }
+        let ready = XCTNSPredicateExpectation(predicate: resized, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        XCTAssertTrue(app.buttons["Pause Game"].isHittable)
+        capture(name)
+    }
+
+    override func tearDown() {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCUIDevice.shared.orientation = .portrait
+        }
+        super.tearDown()
+    }
+
     private func enter(_ letters: String, in app: XCUIApplication) {
         for letter in letters {
             let key = app.buttons[String(letter)].firstMatch
@@ -86,6 +108,9 @@ final class DailyGameUITests: XCTestCase {
         app.buttons["Delete"].tap()
         let first = item("rhyme-answer-1", in: app)
         XCTAssertEqual(first.value as? String, "D")
+        rotateTablet(app, to: .landscapeLeft, capture: "RhymeAGram landscape")
+        XCTAssertEqual(first.value as? String, "D")
+        rotateTablet(app, to: .portrait, capture: "RhymeAGram after rotating back")
         app.buttons["Pause Game"].tap()
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
         app.buttons["Resume"].tap()
@@ -99,12 +124,14 @@ final class DailyGameUITests: XCTestCase {
     func testDiagoneCompleteSolveWithoutDragging() {
         let app = launch()
         play("diagone", in: app)
+        rotateTablet(app, to: .landscapeRight, capture: "Diagone landscape")
         let positions = app.buttons["Chip positions"]
+        XCTAssertTrue(positions.waitForExistence(timeout: 6))
         XCTAssertTrue(positions.isHittable)
         positions.tap()
-        capture("Chip positions")
         let first = app.buttons["position-p1-Lower"]
         XCTAssertTrue(first.waitForExistence(timeout: 4))
+        capture("Chip positions")
         first.tap()
         XCTAssertTrue(first.isSelected)
         app.buttons["position-p1-Tray"].tap()
@@ -129,6 +156,7 @@ final class DailyGameUITests: XCTestCase {
         let app = launch()
         play("tumblePuns", in: app)
         capture("TumblePun")
+        rotateTablet(app, to: .landscapeLeft, capture: "TumblePun landscape")
         enter("THUMPLAPDOGPROFILEDRIVEWAY", in: app)
         XCTAssertTrue(item("tumble-clue", in: app).waitForExistence(timeout: 5))
         capture("TumblePun clue")
@@ -173,6 +201,9 @@ final class DailyGameUITests: XCTestCase {
 
     func testAccessibilityTextKeepsGameControlsReachable() {
         let app = launch(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let archive = item("play-archive-button", in: app)
+        XCTAssertTrue(archive.waitForExistence(timeout: 8))
+        XCTAssertTrue(archive.isHittable)
         play("rhymeAGrams", in: app)
         capture("Large type")
         enter("D", in: app)

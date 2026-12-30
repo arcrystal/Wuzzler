@@ -206,7 +206,7 @@ simulator_ids+=("$ipad_simulator_id")
 {
   echo "Primary simulator: $primary_description, $primary_simulator_id"
   echo "Compact smoke simulator: $compact_description, $compact_simulator_id"
-  echo "iPad portrait smoke simulator: $ipad_description, $ipad_simulator_id"
+  echo "iPad gameplay smoke simulator: $ipad_description, $ipad_simulator_id"
 } | tee "$output_dir/simulator.log"
 
 xcodebuild -project Wuzzler.xcodeproj -scheme Wuzzler -configuration Release -destination "generic/platform=iOS" -showBuildSettings \
@@ -272,7 +272,7 @@ run_ui_smoke() {
 }
 
 run_ui_smoke "$compact_simulator_id" "CompactSmoke" "compact-smoke"
-run_ui_smoke "$ipad_simulator_id" "iPadPortraitSmoke" "ipad-portrait-smoke"
+run_ui_smoke "$ipad_simulator_id" "iPadSmoke" "ipad-smoke"
 
 xcodebuild analyze \
   -project Wuzzler.xcodeproj \

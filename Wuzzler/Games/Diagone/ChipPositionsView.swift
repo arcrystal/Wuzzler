@@ -62,6 +62,8 @@ struct ChipPositionsView: View {
         return VStack(alignment: .leading, spacing: 6) {
             Text(piece.letters)
                 .font(.system(.headline, design: .monospaced))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("\(piece.length) letters, \(letters)")
             HStack(spacing: 6) {
                 position("Tray", piece: piece, target: nil)

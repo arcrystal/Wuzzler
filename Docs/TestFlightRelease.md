@@ -36,7 +36,7 @@ Scripts/run_release_gate.sh \
 Scripts/check_content_endpoint.py --minimum-future-days 30 --match-source
 ```
 
-The gate checks the puzzle files and Game Center assets, runs unit and UI tests on a primary iPhone, repeats gameplay checks on a compact iPhone and iPad, analyzes Release and audits an unsigned arm64 archive. It checks packaged content, metadata, privacy manifest, icon sources and dSYM. For duplicate simulator installations, pass `--simulator-runtime` with the desired installed OS version or build number. The gate creates and deletes its own simulators.
+The gate checks the puzzle files and Game Center assets, runs unit and UI tests on a primary iPhone, repeats gameplay checks on a compact iPhone and iPad, analyzes Release and audits an unsigned arm64 archive. It checks packaged content, metadata, launch screen, iPad orientations, privacy manifest, icon sources and dSYM. For duplicate simulator installations, pass `--simulator-runtime` with the desired installed OS version or build number. The gate creates and deletes its own simulators.
 
 Check the live site, Pages deployment and published content check. Tag the passing commit as `testflight/1.0.<build-number>` and push that tag only after confirming the build number. Never move or reuse it.
 
@@ -59,6 +59,7 @@ The script checks the toolchain, version, local files and live schedule. It arch
 Start with the internal **Release QA** group. Test the processed build on a physical iPhone and iPad, including the minimum supported OS where available. Use a fresh install and an upgrade with saved progress. The first puzzles unlock on January 1, 2027 at 00:00 UTC. Before then, a production build shows the launch date and locks all three games.
 
 - Finish all three games from cold launch. Check first haptic, share sheet, light and dark appearance, large text, Reduce Motion and Reduce Transparency. Solve Diagone using VoiceOver and Chip positions. Interrupt a drag and resume.
+- Keep the iPhone in portrait. On iPad, rotate both ways while typing, then resize the window and verify that letters, chip positions, the clock and controls remain accessible. A single game window owns the local save. See [Apple’s guidance on resizable scenes](https://developer.apple.com/documentation/technotes/tn3192-Migrating-your-app-from-the-deprecated-UIRequiresFullScreen-key).
 - Background and relaunch mid-game. Clear a daily board and confirm the clock retains active time. Cross midnight UTC and continue yesterday's board as practice. Confirm practice leaves daily scores and streaks unchanged.
 - Launch offline, reconnect, and check content and score retries. Test reminders with permission allowed and denied. Confirm the chosen local reminder time and cancellation.
 - Test guest play, both guest-sharing choices and two Game Center sandbox accounts. Verify friend permission, friends and global rankings, daily reset, centiseconds, Daily Sweep and achievements. Confirm sign-out during a retry cannot credit a different player.

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ProfileView: View {
     @EnvironmentObject private var gameCenter: GameCenterService
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var refreshToken = UUID()
 
     var body: some View {
@@ -12,6 +13,8 @@ struct ProfileView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("Me")
                         .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .avoidingWindowControls()
 
                     identityCard
                     dailyCard
@@ -37,22 +40,22 @@ struct ProfileView: View {
 
     private var identityCard: some View {
         HStack(spacing: 16) {
-            Image(systemName: "person.crop.circle.fill")
-                .font(.system(size: 58))
-                .foregroundStyle(Color.diagoneAccent)
-                .accessibilityHidden(true)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: 58))
+                    .foregroundStyle(Color.diagoneAccent)
+                    .accessibilityHidden(true)
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(gameCenter.isAuthenticated ? gameCenter.localPlayer.displayName : "Guest Player")
                     .font(.system(.title3, design: .rounded, weight: .bold))
-                    .lineLimit(1)
                 Text(gameCenter.isAuthenticated ? "@\(gameCenter.localPlayer.alias)" : "Local progress only")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
-
-            Spacer(minLength: 0)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(20)
         .background(Color.wuzzlerSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -170,39 +173,50 @@ private struct MeCard<Content: View>: View {
 }
 
 private struct MeDivider: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        Divider().padding(.leading, 38)
+        Divider().padding(.leading, dynamicTypeSize.isAccessibilitySize ? 0 : 38)
     }
 }
 
 private struct MeNavigationLabel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     let systemImage: String
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .foregroundStyle(Color.diagoneAccent)
-                .frame(width: 26)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: systemImage)
+                    .foregroundStyle(Color.diagoneAccent)
+                    .frame(width: 26)
+            }
             Text(title)
                 .foregroundStyle(Color.primary)
-            Spacer()
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.tertiary)
         }
+        .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 8 : 0)
         .frame(minHeight: 50)
         .contentShape(Rectangle())
     }
 }
 
 private struct ProfileProgressSummary: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var progress: StreakManager.DailyProgress { StreakManager.todayProgress() }
     private var streak: StreakManager.StreakInfo { StreakManager.streakInfo() }
 
     var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
+            layout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(progress.completedCount) of 3 complete")
                         .font(.system(.headline, design: .rounded, weight: .bold))
@@ -210,14 +224,14 @@ private struct ProfileProgressSummary: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 Label("\(streak.combinedStreak)", systemImage: "flame.fill")
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(.orange)
                     .accessibilityLabel("\(streak.combinedStreak) day combined streak")
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             ProgressView(value: Double(progress.completedCount), total: 3)
                 .tint(.diagoneAccent)
@@ -228,6 +242,7 @@ private struct ProfileProgressSummary: View {
 }
 
 private struct ProfileBestRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let game: GameType
 
     private var streak: Int {
@@ -244,10 +259,15 @@ private struct ProfileBestRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: game.iconSystemName)
-                .foregroundStyle(game.accentColor)
-                .frame(width: 26)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: game.iconSystemName)
+                    .foregroundStyle(game.accentColor)
+                    .frame(width: 26)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(game.displayName)
@@ -256,13 +276,14 @@ private struct ProfileBestRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(bestTime.map(SolveTime.formatted) ?? "–")
                 .font(.body.monospacedDigit().weight(.semibold))
                 .foregroundStyle(bestTime == nil ? .secondary : .primary)
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 8 : 0)
         .frame(minHeight: 56)
         .accessibilityElement(children: .combine)
     }

@@ -130,10 +130,28 @@ plutil -extract NSPrivacyAccessedAPITypes.0.NSPrivacyAccessedAPITypeReasons.0 ra
 
 python3 - "$project_root" "$app_path" <<'PYTHON'
 import json
+import plistlib
 import sys
 from pathlib import Path
 
 root, app = map(Path, sys.argv[1:])
+info = plistlib.loads((app / "Info.plist").read_bytes())
+if "UILaunchScreen" not in info and not info.get("UILaunchStoryboardName"):
+    raise SystemExit("Missing launch screen")
+if set(info.get("UIDeviceFamily", [])) != {1, 2}:
+    raise SystemExit("Expected both iPhone and iPad support")
+default_orientations = info.get("UISupportedInterfaceOrientations", [])
+phone = info.get("UISupportedInterfaceOrientations~iphone", default_orientations)
+if set(phone) != {"UIInterfaceOrientationPortrait"}:
+    raise SystemExit("iPhone must stay in portrait")
+orientations = info.get("UISupportedInterfaceOrientations~ipad", default_orientations)
+expected = {"UIInterfaceOrientation" + direction for direction in
+            ("Portrait", "PortraitUpsideDown", "LandscapeLeft", "LandscapeRight")}
+if info.get("UIRequiresFullScreen~ipad", info.get("UIRequiresFullScreen")) or set(orientations) != expected:
+    raise SystemExit("iPad must support resizing and all four orientations")
+if info.get("UIApplicationSceneManifest", {}).get("UIApplicationSupportsMultipleScenes"):
+    raise SystemExit("Concurrent game windows can overwrite a shared daily save")
+
 sources = list((root / "Wuzzler/Games").glob("*/Puzzles/*.json"))
 if len(sources) != 3:
     raise SystemExit("Expected all three game resources")
