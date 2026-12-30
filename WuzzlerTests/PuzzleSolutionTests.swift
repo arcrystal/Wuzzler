@@ -66,6 +66,27 @@ final class PuzzleSolutionTests: XCTestCase {
         XCTAssertTrue(game.isSolved)
     }
 
+    func testAlternateTumblePunSpellingsAreClueSpecific() throws {
+        for (key, spelling) in [("01/18/2027", "ADNAUSEAM"), ("01/30/2027", "AMPHITHEATRE")] {
+            let date = try XCTUnwrap(PuzzleDay.date(fromPuzzleKey: key))
+            let puzzle = TumblePunsPuzzleLibrary.loadPuzzle(for: date)
+            let game = TumblePunsEngine(puzzle: puzzle)
+            for (index, word) in puzzle.words.enumerated() {
+                game.selectWord(index)
+                for letter in word.solution { game.appendLetter(String(letter)) }
+            }
+            game.selectFinalAnswer()
+            for letter in spelling { game.appendLetter(String(letter)) }
+            XCTAssertTrue(game.isSolved, key)
+            let differentClue = TumblePunsPuzzle(words: puzzle.words, definition: "A different clue",
+                                                 answerPattern: puzzle.answerPattern, answer: puzzle.answer)
+            XCTAssertFalse(TumblePunsEngine(puzzle: differentClue, state: game.state).isSolved)
+            game.deleteLetter()
+            game.appendLetter("X")
+            XCTAssertFalse(game.isSolved)
+        }
+    }
+
     func testAlternativeDiagoneLetters() throws {
         for (day, row, alternative) in [
             ("01/04/2027", 0, "WEALTH"), ("01/19/2027", 0, "WATERY"),

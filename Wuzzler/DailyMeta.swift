@@ -60,7 +60,7 @@ extension PuzzleContentManifest {
             let rows = puzzle.words.map { word in
                 word.solution + ":" + word.shadedIndices.map(String.init).joined(separator: ",")
             }
-            return (rows + [puzzle.answer]).joined(separator: "|").uppercased()
+            return (rows + [puzzle.answer]).joined(separator: "|").uppercased() + "|" + puzzle.definition
         }
     }
 }

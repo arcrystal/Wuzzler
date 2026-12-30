@@ -159,7 +159,17 @@ class TumblePunsEngine {
         // Remove spaces and dashes from both answers for comparison
         let cleanFinalAnswer = state.finalAnswer.filter { $0.isLetter }
         let cleanSolution = puzzle.answer.filter { $0.isLetter }
-        return cleanFinalAnswer == cleanSolution
+        if cleanFinalAnswer == cleanSolution { return true }
+        switch (puzzle.answer, puzzle.definition) {
+        case ("AMPHITHEATER", "An auditorium for fish"):
+            return cleanFinalAnswer == "AMPHITHEATRE"
+        case ("AD NAUSEUM", "To be sick of commercials"):
+            // This particular clue supplies a second U in the shaded cells.
+            // Also accept the standard spelling of the phrase.
+            return cleanFinalAnswer == "ADNAUSEAM"
+        default:
+            return false
+        }
     }
 
     /// Get indices of correctly solved words
