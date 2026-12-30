@@ -23,13 +23,13 @@ final class DiagoneLayoutUITests: XCTestCase {
         let app = XCUIApplication()
         openDiagone(in: app)
         let board = app.otherElements["diagone-board"]
-        let chip = app.descendants(matching: .any)["diagone-chip-p1"]
+        let chip = app.buttons["diagone-chip-p1"].firstMatch
         let target = board.coordinate(withNormalizedOffset: CGVector(dx: 5.5 / 6, dy: 0.5 / 6))
         let origin = chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         origin.press(forDuration: 0.25, thenDragTo: target)
-        XCTAssertTrue(chip.waitForValue("placed", timeout: 4))
+        XCTAssertTrue(chip.waitForValue("placed"))
         target.press(forDuration: 0.25, thenDragTo: origin)
-        XCTAssertTrue(chip.waitForValue("available", timeout: 4))
+        XCTAssertTrue(chip.waitForValue("available"))
     }
 
     func testTappingPlacedDiagoneChipReturnsItToTray() {
@@ -37,14 +37,14 @@ final class DiagoneLayoutUITests: XCTestCase {
         openDiagone(in: app, launchArguments: ["-WuzzlerUITestPlaceDiagoneP1"])
 
         let board = app.otherElements["diagone-board"]
-        let chip = app.descendants(matching: .any)["diagone-chip-p1"]
+        let chip = app.buttons["diagone-chip-p1"].firstMatch
         XCTAssertTrue(board.waitForExistence(timeout: 4))
-        XCTAssertTrue(chip.waitForValue("placed", timeout: 4))
+        XCTAssertTrue(chip.waitForValue("placed"))
 
         let topRightTarget = board.coordinate(withNormalizedOffset: CGVector(dx: 5.5 / 6.0, dy: 0.5 / 6.0))
         topRightTarget.tap()
 
-        XCTAssertTrue(chip.waitForValue("available", timeout: 4))
+        XCTAssertTrue(chip.waitForValue("available"))
         XCTAssertTrue(chip.isHittable)
     }
 
@@ -81,9 +81,11 @@ final class DiagoneLayoutUITests: XCTestCase {
 }
 
 private extension XCUIElement {
-    func waitForValue(_ expectedValue: String, timeout: TimeInterval) -> Bool {
+    func waitForValue(_ expectedValue: String) -> Bool {
+        // A single accessibility snapshot on a loaded CI simulator can take
+        // over four seconds even when the chip has already reached its target.
         let predicate = NSPredicate(format: "exists == true AND value == %@", expectedValue)
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: self)
-        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+        return XCTWaiter.wait(for: [expectation], timeout: 12) == .completed
     }
 }
