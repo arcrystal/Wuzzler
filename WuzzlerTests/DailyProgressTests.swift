@@ -33,6 +33,13 @@ final class DailyProgressTests: XCTestCase {
         XCTAssertEqual(StreakManager.personalBestTime(game: .diagone), 10)
     }
 
+    func testPersonalBestUsesDisplayedCentiseconds() {
+        let yesterday = PuzzleDay.addDays(-1, to: PuzzleDay.today)
+        writeMeta(prefix: "diagone", day: yesterday, finished: true, finishTime: 10.004, isPractice: false)
+        XCTAssertFalse(StreakManager.isPersonalBest(game: .diagone, time: 10.001))
+        XCTAssertTrue(StreakManager.isPersonalBest(game: .diagone, time: 9.99))
+    }
+
     func testDailySweepRequiresAllThreeCountedSolves() {
         writeMeta(prefix: "diagone", day: PuzzleDay.today, finished: true, finishTime: 11, isPractice: false)
         writeMeta(prefix: "rhymeagrams", day: PuzzleDay.today, finished: true, finishTime: 13, isPractice: false)
@@ -50,94 +57,12 @@ final class DailyProgressTests: XCTestCase {
 
     @MainActor
     func testScoreConversionUsesCentiseconds() {
-        XCTAssertEqual(LeaderboardService.centiseconds(from: 12.345), 1235)
-        XCTAssertEqual(LeaderboardService.centiseconds(from: 0), 0)
-        XCTAssertEqual(LeaderboardService.centiseconds(from: -4), 0)
-    }
-
-    @MainActor
-    func testQueuedScoresCoalesceByLeaderboardAndDayKeepingLowestScore() {
-        let scores = [
-            PendingLeaderboardScore(leaderboardID: WuzzlerLeaderboard.diagoneDaily.rawValue, score: 2400, context: 20260601, dayKey: "2026-06-01"),
-            PendingLeaderboardScore(leaderboardID: WuzzlerLeaderboard.diagoneDaily.rawValue, score: 2200, context: 20260601, dayKey: "2026-06-01"),
-            PendingLeaderboardScore(leaderboardID: WuzzlerLeaderboard.rhymeagramsDaily.rawValue, score: 1800, context: 20260601, dayKey: "2026-06-01"),
-            PendingLeaderboardScore(leaderboardID: WuzzlerLeaderboard.diagoneDaily.rawValue, score: 2600, context: 20260602, dayKey: "2026-06-02")
-        ]
-
-        let coalesced = LeaderboardService.coalescedPendingScores(scores)
-
-        XCTAssertEqual(coalesced.count, 3)
-        XCTAssertTrue(coalesced.contains(PendingLeaderboardScore(leaderboardID: WuzzlerLeaderboard.diagoneDaily.rawValue, score: 2200, context: 20260601, dayKey: "2026-06-01")))
-        XCTAssertTrue(coalesced.contains(PendingLeaderboardScore(leaderboardID: WuzzlerLeaderboard.rhymeagramsDaily.rawValue, score: 1800, context: 20260601, dayKey: "2026-06-01")))
-        XCTAssertTrue(coalesced.contains(PendingLeaderboardScore(leaderboardID: WuzzlerLeaderboard.diagoneDaily.rawValue, score: 2600, context: 20260602, dayKey: "2026-06-02")))
-    }
-
-    @MainActor
-    func testGuestScoreRemainsQueuedThenFlushesAfterAuthentication() async throws {
-        let suiteName = "LeaderboardServiceTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let pending = PendingLeaderboardScore(
-            leaderboardID: WuzzlerLeaderboard.diagoneDaily.rawValue,
-            score: 1234,
-            context: 20260828,
-            dayKey: "2026-08-28"
-        )
-        defaults.set(try JSONEncoder().encode([pending]), forKey: "game_center_pending_scores_v1")
-
-        var isAuthenticated = false
-        var submitted: [PendingLeaderboardScore] = []
-        let service = LeaderboardService(
-            defaults: defaults,
-            authenticationProvider: { isAuthenticated },
-            submitter: { score in
-                submitted.append(score)
-                return true
-            }
-        )
-
-        await service.flushPendingSubmissions()
-        XCTAssertTrue(submitted.isEmpty)
-        XCTAssertFalse(try JSONDecoder().decode([PendingLeaderboardScore].self, from: defaults.data(forKey: "game_center_pending_scores_v1")!).isEmpty)
-
-        isAuthenticated = true
-        await service.flushPendingSubmissions()
-
-        XCTAssertEqual(submitted, [pending])
-        XCTAssertTrue(try JSONDecoder().decode([PendingLeaderboardScore].self, from: defaults.data(forKey: "game_center_pending_scores_v1")!).isEmpty)
-        XCTAssertTrue(defaults.bool(forKey: "game_center_submitted_score_\(pending.leaderboardID)_\(pending.dayKey)"))
-    }
-
-    @MainActor
-    func testGuestAchievementsRemainQueuedThenFlushAfterAuthentication() async throws {
-        let suiteName = "AchievementServiceTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let pending = [WuzzlerAchievement.firstSolve.rawValue, WuzzlerAchievement.firstDiagone.rawValue]
-        defaults.set(try JSONEncoder().encode(pending), forKey: "game_center_pending_achievements_v1")
-
-        var isAuthenticated = false
-        var reported: [[WuzzlerAchievement]] = []
-        let service = AchievementService(
-            defaults: defaults,
-            authenticationProvider: { isAuthenticated },
-            reporter: { achievements in
-                reported.append(achievements)
-                return true
-            }
-        )
-
-        await service.flushPendingReports()
-        XCTAssertTrue(reported.isEmpty)
-
-        isAuthenticated = true
-        await service.flushPendingReports()
-
-        XCTAssertEqual(Set(reported.flatMap { $0 }), Set([.firstSolve, .firstDiagone]))
-        XCTAssertTrue(try JSONDecoder().decode([String].self, from: defaults.data(forKey: "game_center_pending_achievements_v1")!).isEmpty)
-        XCTAssertTrue(defaults.bool(forKey: "game_center_reported_achievement_\(WuzzlerAchievement.firstSolve.rawValue)"))
-        XCTAssertTrue(defaults.bool(forKey: "game_center_reported_achievement_\(WuzzlerAchievement.firstDiagone.rawValue)"))
+        XCTAssertEqual(SolveTime.centiseconds(from: 12.345), 1235)
+        XCTAssertEqual(SolveTime.centiseconds(from: 0), 0)
+        XCTAssertEqual(SolveTime.centiseconds(from: -4), 0)
+        XCTAssertEqual(SolveTime.formatted(12.345), "0:12.35")
+        XCTAssertEqual(SolveTime.formatted(59.999), "1:00.00")
+        XCTAssertEqual(SolveTime.formatted(0.003), "0:00.01")
     }
 
     private func writeMeta(prefix: String, day: Date, finished: Bool, finishTime: TimeInterval, isPractice: Bool) {

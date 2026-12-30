@@ -4,7 +4,8 @@
   --surface: #fffdf8;
   --ink: #18202a;
   --muted: #657080;
-  --accent: #367fbd;
+  --accent: #23659d;
+  --on-accent: #ffffff;
   --line: rgba(24, 32, 42, 0.12);
 }
 
@@ -15,6 +16,7 @@
     --ink: #f5f3ec;
     --muted: #b5bdc8;
     --accent: #75b6eb;
+    --on-accent: #10283b;
     --line: rgba(255, 255, 255, 0.13);
   }
 }
@@ -50,7 +52,7 @@ a { color: var(--accent); }
   height: 42px;
   border-radius: 9px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-weight: 800;
   box-shadow: 0 5px 14px rgba(0, 0, 0, 0.14);
 }
@@ -99,10 +101,12 @@ nav {
 }
 
 .button {
+  display: inline-block;
+  text-align: center;
   padding: 12px 20px;
   border-radius: 999px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-weight: 750;
   text-decoration: none;
 }

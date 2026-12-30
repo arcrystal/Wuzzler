@@ -7,9 +7,9 @@ Usage: Scripts/audit_release_archive.sh ARCHIVE \
   --expected-build BUILD_NUMBER \
   --expected-xcode-build XCODE_BUILD \
   --expected-sdk SDK_NAME \
-  [--require-signed]
+  [--require-signed --expected-team TEAM_ID [--ipa EXPORTED_IPA]]
 
-Example SDK names: iphoneos26.5, iphoneos27.0
+Example SDK names: iphoneos26.5, iphoneos27.3
 EOF
   exit 64
 }
@@ -22,6 +22,8 @@ expected_build=""
 expected_xcode_build=""
 expected_sdk=""
 require_signed=false
+expected_team=""
+ipa=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -40,6 +42,16 @@ while [[ $# -gt 0 ]]; do
       expected_sdk=$2
       shift 2
       ;;
+    --expected-team)
+      [[ $# -ge 2 ]] || usage
+      expected_team=$2
+      shift 2
+      ;;
+    --ipa)
+      [[ $# -ge 2 ]] || usage
+      ipa=$2
+      shift 2
+      ;;
     --require-signed)
       require_signed=true
       shift
@@ -51,8 +63,27 @@ done
 [[ "$expected_build" =~ ^[1-9][0-9]*$ ]] || usage
 [[ -n "$expected_xcode_build" && -n "$expected_sdk" ]] || usage
 
+if [[ "$require_signed" == true ]]; then
+  [[ "$expected_team" =~ ^[A-Z0-9]{10}$ ]] || usage
+else
+  [[ -z "$ipa" && -z "$expected_team" ]] || usage
+fi
+
 project_root=$(cd "$(dirname "$0")/.." && pwd)
 app_path="$archive_path/Products/Applications/Wuzzler.app"
+test -d "$app_path"
+audit_dir=$(mktemp -d)
+cleanup() {
+  rm -rf "$audit_dir"
+}
+trap cleanup EXIT
+if [[ -n "$ipa" ]]; then
+  # Xcode can apply the distribution signature only at export. Audit the
+  # payload the tester will receive against the archive's matching dSYM.
+  test -f "$ipa"
+  ditto -x -k "$ipa" "$audit_dir/ipa"
+  app_path="$audit_dir/ipa/Payload/Wuzzler.app"
+fi
 binary_path="$app_path/Wuzzler"
 info_path="$app_path/Info.plist"
 privacy_path="$app_path/PrivacyInfo.xcprivacy"
@@ -82,14 +113,10 @@ test "$(plist_value DTSDKName)" = "$expected_sdk"
 architectures=$(lipo -archs "$binary_path")
 test "$architectures" = "arm64"
 
-binary_uuids=$(mktemp)
-dsym_uuids=$(mktemp)
-entitlements_path=$(mktemp)
-profile_path=$(mktemp)
-cleanup() {
-  rm -f "$binary_uuids" "$dsym_uuids" "$entitlements_path" "$profile_path"
-}
-trap cleanup EXIT
+binary_uuids="$audit_dir/binary-uuids"
+dsym_uuids="$audit_dir/dsym-uuids"
+entitlements_path="$audit_dir/entitlements.plist"
+profile_path="$audit_dir/profile.plist"
 
 dwarfdump --uuid "$binary_path" | sed -E 's#^UUID: ([^ ]+) \(([^)]+)\).*$#\1 \2#' | sort > "$binary_uuids"
 dwarfdump --uuid "$dsym_binary" | sed -E 's#^UUID: ([^ ]+) \(([^)]+)\).*$#\1 \2#' | sort > "$dsym_uuids"
@@ -101,6 +128,22 @@ plutil -extract NSPrivacyTracking raw "$privacy_path" | grep -qx false
 plutil -extract NSPrivacyAccessedAPITypes.0.NSPrivacyAccessedAPIType raw "$privacy_path" | grep -qx NSPrivacyAccessedAPICategoryUserDefaults
 plutil -extract NSPrivacyAccessedAPITypes.0.NSPrivacyAccessedAPITypeReasons.0 raw "$privacy_path" | grep -qx CA92.1
 
+python3 - "$project_root" "$app_path" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+root, app = map(Path, sys.argv[1:])
+sources = list((root / "Wuzzler/Games").glob("*/Puzzles/*.json"))
+if len(sources) != 3:
+    raise SystemExit("Expected all three game resources")
+for source in sources:
+    if json.loads(source.read_bytes()) != json.loads((app / source.name).read_bytes()):
+        raise SystemExit(f"Archived schedule differs from {source.name}")
+if b"-WuzzlerUITest" in (app / "Wuzzler").read_bytes():
+    raise SystemExit("UI test arguments present in production executable")
+PYTHON
+
 for icon in "$project_root"/Wuzzler/Assets.xcassets/AppIcon.appiconset/*.png; do
   test "$(sips -g hasAlpha "$icon" 2>/dev/null | awk '/hasAlpha/{print $2}')" = "no"
 done
@@ -109,44 +152,43 @@ grep -q '<key>com.apple.developer.game-center</key>' "$project_root/Wuzzler/Wuzz
 
 if [[ "$require_signed" == true ]]; then
   embedded_profile="$app_path/embedded.mobileprovision"
-  test -f "$embedded_profile"
+  if [[ ! -f "$embedded_profile" ]]; then
+    echo "ERROR: no provisioning profile in $app_path" >&2
+    exit 1
+  fi
   codesign --verify --deep --strict "$app_path"
-  codesign -d --entitlements :- "$app_path" > "$entitlements_path" 2>/dev/null
-  plutil -lint "$entitlements_path" >/dev/null
-  test "$(plutil -extract com.apple.developer.team-identifier raw "$entitlements_path")" = "VD6A5NU7DP"
-  test "$(plutil -extract application-identifier raw "$entitlements_path")" = "VD6A5NU7DP.CotterCrystal.Wuzzler"
-  test "$(plutil -extract com.apple.developer.game-center raw "$entitlements_path")" = "true"
-  test "$(plutil -extract get-task-allow raw "$entitlements_path")" = "false"
-
+  codesign -dvvv "$app_path" 2>&1 | grep -E '^Authority=(Apple Distribution|iPhone Distribution):' >/dev/null
+  codesign -d --entitlements - --xml "$app_path" > "$entitlements_path" 2>/dev/null
   security cms -D -i "$embedded_profile" > "$profile_path"
-  plutil -lint "$profile_path" >/dev/null
-  test "$(plutil -extract TeamIdentifier.0 raw "$profile_path")" = "VD6A5NU7DP"
-  test "$(plutil -extract Entitlements.application-identifier raw "$profile_path")" = "VD6A5NU7DP.CotterCrystal.Wuzzler"
-  test "$(plutil -extract Entitlements.com.apple.developer.game-center raw "$profile_path")" = "true"
-  test "$(plutil -extract Entitlements.get-task-allow raw "$profile_path")" = "false"
-  if /usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "$profile_path" >/dev/null 2>&1; then
-    echo "ERROR: development and ad hoc profiles are not valid for this archive." >&2
-    exit 1
-  fi
-  if /usr/libexec/PlistBuddy -c 'Print :ProvisionsAllDevices' "$profile_path" >/dev/null 2>&1; then
-    echo "ERROR: enterprise profiles are not valid for this archive." >&2
-    exit 1
-  fi
-  python3 - "$profile_path" <<'PY'
+  python3 - "$profile_path" "$entitlements_path" "$expected_team" <<'PYTHON'
 import datetime
 import plistlib
 import sys
+from pathlib import Path
 
-with open(sys.argv[1], "rb") as profile_file:
-    profile = plistlib.load(profile_file)
-
+profile = plistlib.loads(Path(sys.argv[1]).read_bytes())
+signed = plistlib.loads(Path(sys.argv[2]).read_bytes())
+team = sys.argv[3]
+if profile["TeamIdentifier"] != [team] or signed.get("com.apple.developer.team-identifier") != team:
+    raise SystemExit("Signing team mismatch")
+if "ProvisionedDevices" in profile or profile.get("ProvisionsAllDevices"):
+    raise SystemExit("Development, ad hoc and enterprise profiles cannot be used for TestFlight")
+app_id = profile["ApplicationIdentifierPrefix"][0] + ".CotterCrystal.Wuzzler"
+for source, entitlements in (("profile", profile["Entitlements"]), ("signature", signed)):
+    if entitlements.get("application-identifier") != app_id:
+        raise SystemExit(f"Application identifier mismatch in {source}")
+    if entitlements.get("com.apple.developer.game-center") is not True:
+        raise SystemExit(f"Game Center entitlement missing in {source}")
+    if entitlements.get("get-task-allow", False) is not False:
+        raise SystemExit(f"Debugger entitlement enabled in {source}")
+if profile["Entitlements"].get("beta-reports-active") is not True:
+    raise SystemExit("Missing TestFlight distribution entitlement")
 expiration = profile["ExpirationDate"]
-now = datetime.datetime.now(datetime.timezone.utc)
 if expiration.tzinfo is None:
     expiration = expiration.replace(tzinfo=datetime.timezone.utc)
-if expiration <= now:
+if expiration <= datetime.datetime.now(datetime.timezone.utc):
     raise SystemExit("Provisioning profile is expired")
-PY
+PYTHON
 fi
 
 echo "Release archive audit passed for $archive_path"

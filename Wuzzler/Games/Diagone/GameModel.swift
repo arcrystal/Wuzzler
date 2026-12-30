@@ -368,7 +368,29 @@ public final class GameEngine: ObservableObject {
     /// recomputed to ensure consistency. This method is marked `@MainActor` to
     /// guarantee updates occur on the main thread.
     @MainActor
-    public func restore(_ saved: GameState, wipeHistory: Bool = true) {
+    @discardableResult
+    public func restore(_ saved: GameState, wipeHistory: Bool = true) -> Bool {
+        // Check both directions of each placement before using saved cell
+        // coordinates or accepting letters from a different puzzle.
+        let expected = Self.createInitialState(configuration: configuration)
+        guard saved.pieces.count == expected.pieces.count,
+              saved.targets.count == expected.targets.count,
+              saved.mainDiagonal.cells == expected.mainDiagonal.cells,
+              saved.mainDiagonal.value.count == expected.mainDiagonal.cells.count,
+              saved.mainDiagonal.value.allSatisfy({ $0.isEmpty || ($0.count == 1 && PuzzleContentService.isLettersOnly($0)) })
+        else { return false }
+        for (piece, original) in zip(saved.pieces, expected.pieces) {
+            guard piece.id == original.id, piece.letters == original.letters else { return false }
+            if let target = piece.placedOn,
+               !saved.targets.contains(where: { $0.id == target && $0.pieceId == piece.id && $0.length == piece.length }) {
+                return false
+            }
+        }
+        for (target, original) in zip(saved.targets, expected.targets) {
+            guard target.id == original.id, target.length == original.length, target.cells == original.cells else { return false }
+            if let piece = target.pieceId,
+               !saved.pieces.contains(where: { $0.id == piece && $0.placedOn == target.id }) { return false }
+        }
         if wipeHistory {
             history.removeAll()
             future.removeAll()
@@ -380,6 +402,7 @@ public final class GameEngine: ObservableObject {
         // diagonal. This ensures that any derived state (overlapping cells) is
         // consistent.
         recomputeBoard()
+        return true
     }
 
     /// Generates the initial empty state for a given puzzle configuration. Called from
@@ -514,6 +537,11 @@ public final class GameEngine: ObservableObject {
         history.append(state)
         future.removeAll()
 
+        if let previous = piece.placedOn, previous != target.id,
+           let source = state.targets.firstIndex(where: { $0.id == previous }) {
+            state.targets[source].pieceId = nil
+        }
+
         // If occupied, unplace the previous piece
         var replacedId: String? = nil
         if let occupiedId = state.targets[targetIndex].pieceId,
@@ -608,18 +636,39 @@ public final class GameEngine: ObservableObject {
         return nil
     }
 
-    /// Determines if the puzzle is complete: all pieces placed, main diagonal filled,
-    /// and every horizontal word matches the loaded puzzle words.
+    // Only the missing diagonal letter is ambiguous. Keep the off-diagonal
+    // letters fixed, even when another row has a valid alternate spelling.
+    private static let alternateRows: Set<String> = [
+        "CASING", "CAVING", "CARDED", "CLAMOR", "LARDER", "WEALTH", "FENNEL",
+        "MILLED", "BABBLE", "GABBLE", "RABBLE", "BEADLE", "TICKER", "SENARY",
+        "STRAIT", "PRINCE", "GANGER", "OPINER", "FERIAL", "SERIAL", "WATERY",
+        "VOLLEY", "LUMBER", "LAMBER", "BALLED", "BALLER", "DEVOUT", "STICKY",
+        "CAPPER", "CARPER", "RUMPLE", "LADLER", "BASSET", "COFFER", "CUMBER",
+        "ENTICE", "BINDLE", "POPESS", "EATERY", "FESTER", "NESTER", "PESTER",
+        "RESTER", "TESTER", "ZESTER", "BOWLER", "AFFECT", "JANGLE", "JUNGLE",
+        "GIGGLE", "NIGGLE", "WIGGLE", "HARPER", "QUAVER", "BUBBLE", "MORION",
+        "BANGER", "DANGER", "MANGER", "RANGER", "FINDER", "PEEPER", "WEEPER",
+        "GRIVET", "PRIVET", "RAMBLE", "HISSER", "ORCHIL", "BUFFET", "LOVELY",
+        "PARSON", "SNARLY", "ZOSTER", "THRONG", "MEEKLY", "ABJECT", "LISTER",
+        "GRANGE", "ROCKER"
+    ]
+
+    static func acceptsRow(_ word: String, expected: String, row: Int) -> Bool {
+        if word == expected { return true }
+        guard word.count == 6, expected.count == 6, (0..<6).contains(row),
+              alternateRows.contains(word) else { return false }
+        return word.prefix(row) == expected.prefix(row) && word.dropFirst(row + 1) == expected.dropFirst(row + 1)
+    }
+
     private func isSolved() -> Bool {
         // All targets must be occupied and main diagonal fully filled
         let allPlaced = state.targets.allSatisfy { $0.pieceId != nil }
         let mainFilled = state.mainDiagonal.value.allSatisfy { !$0.isEmpty }
         guard allPlaced && mainFilled else { return false }
-        // If we have six target words, require exact row matches (case-insensitive)
         if puzzleRowWords.count == 6 {
             for row in 0..<6 {
                 let word = state.board[row].joined().uppercased()
-                if word != puzzleRowWords[row].uppercased() { return false }
+                if !Self.acceptsRow(word, expected: puzzleRowWords[row].uppercased(), row: row) { return false }
             }
             return true
         }

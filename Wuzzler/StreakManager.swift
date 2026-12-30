@@ -69,28 +69,12 @@ enum StreakManager {
         let prefix = PuzzleDay.storagePrefix(for: game)
         let metaPrefix = "\(prefix)_meta_"
         let today = dayString(from: PuzzleDay.today)
-        let allKeys = UserDefaults.standard.dictionaryRepresentation().keys
-
-        for key in allKeys where key.hasPrefix(metaPrefix) {
-            let dateStr = String(key.dropFirst(metaPrefix.count))
-            // Skip today — we're comparing against previous days
-            guard dateStr != today else { continue }
-            guard let json = metaJSON(forKey: key),
-                  !isPractice(json),
-                  let finished = json["finished"] as? Bool, finished,
-                  let ft = json["finishTime"] as? Double, ft > 0 else { continue }
-            if ft <= time { return false }
-        }
-        // If we get here, no previous day had a faster time
-        // But make sure there IS at least one previous finished game (otherwise first win isn't a "personal best")
-        let hasPrevious = allKeys.contains { key in
-            guard key.hasPrefix(metaPrefix) else { return false }
-            let dateStr = String(key.dropFirst(metaPrefix.count))
-            guard dateStr != today else { return false }
-            guard let json = metaJSON(forKey: key),
-                  !isPractice(json),
-                  let finished = json["finished"] as? Bool else { return false }
-            return finished
+        var hasPrevious = false
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(metaPrefix) {
+            guard String(key.dropFirst(metaPrefix.count)) != today,
+                  let previous = DailyMeta.load(key: key)?.countedTime else { continue }
+            if SolveTime.centiseconds(from: previous) <= SolveTime.centiseconds(from: time) { return false }
+            hasPrevious = true
         }
         return hasPrevious
     }
@@ -123,27 +107,17 @@ enum StreakManager {
         if let counted = status(forMetaKey: countedKey), case .completed = counted {
             return counted
         }
-        if let practice = status(forMetaKey: practiceKey), case .completed = practice {
-            return practice
-        }
-        if let counted = status(forMetaKey: countedKey), case .inProgress = counted {
-            return counted
-        }
         if let practice = status(forMetaKey: practiceKey) {
             return practice
         }
-        return .notStarted
+        return status(forMetaKey: countedKey) ?? .notStarted
     }
 
     static func finishTime(game: GameType, on date: Date) -> TimeInterval? {
         let prefix = PuzzleDay.storagePrefix(for: game)
         let day = dayString(from: date)
         let key = "\(prefix)_meta_\(day)"
-        guard let json = metaJSON(forKey: key),
-              !isPractice(json),
-              let finished = json["finished"] as? Bool, finished,
-              let finishTime = json["finishTime"] as? Double, finishTime > 0 else { return nil }
-        return finishTime
+        return DailyMeta.load(key: key)?.countedTime
     }
 
     static func dailySweepFinishTimes(on date: Date) -> [GameType: TimeInterval]? {
@@ -159,12 +133,8 @@ enum StreakManager {
         let prefix = PuzzleDay.storagePrefix(for: game)
         let metaPrefix = "\(prefix)_meta_"
         return UserDefaults.standard.dictionaryRepresentation().keys.compactMap { key -> TimeInterval? in
-            guard key.hasPrefix(metaPrefix),
-                  let json = metaJSON(forKey: key),
-                  !isPractice(json),
-                  let finished = json["finished"] as? Bool, finished,
-                  let finishTime = json["finishTime"] as? Double, finishTime > 0 else { return nil }
-            return finishTime
+            guard key.hasPrefix(metaPrefix) else { return nil }
+            return DailyMeta.load(key: key)?.countedTime
         }
         .min()
     }
@@ -187,18 +157,9 @@ enum StreakManager {
     }
 
     private static func status(forMetaKey key: String) -> PuzzleStatus? {
-        guard let json = metaJSON(forKey: key) else { return nil }
-        let finished = json["finished"] as? Bool ?? false
-        let elapsed = json["elapsedTime"] as? Double ?? 0
-        let finishTime = json["finishTime"] as? Double ?? 0
-        if finished {
-            return .completed(time: finishTime)
-        }
-        let started = json["started"] as? Bool ?? false
-        if started {
-            return .inProgress(elapsed: elapsed)
-        }
-        return nil
+        guard let meta = DailyMeta.load(key: key) else { return nil }
+        if meta.finished { return .completed(time: meta.finishTime) }
+        return meta.started ? .inProgress(elapsed: meta.elapsedTime) : nil
     }
 
     // MARK: - Internals
@@ -209,19 +170,8 @@ enum StreakManager {
 
     private static func isCountedFinished(prefix: String, day: String) -> Bool {
         let key = "\(prefix)_meta_\(day)"
-        guard let json = metaJSON(forKey: key),
-              !isPractice(json),
-              let finished = json["finished"] as? Bool else { return false }
-        return finished
-    }
-
-    private static func metaJSON(forKey key: String) -> [String: Any]? {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    }
-
-    private static func isPractice(_ json: [String: Any]) -> Bool {
-        json["isPractice"] as? Bool ?? false
+        guard let meta = DailyMeta.load(key: key) else { return false }
+        return meta.isPractice != true && meta.finished
     }
 
     private static func currentStreak(prefix: String) -> Int {

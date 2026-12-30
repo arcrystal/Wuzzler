@@ -59,7 +59,7 @@ def main() -> int:
     parser.add_argument(
         "--minimum-future-days",
         type=int,
-        help="Require continuous UTC puzzle coverage from today through this many days ahead.",
+        help="Require continuous UTC coverage from launch or today, whichever is later, through this many days ahead.",
     )
     args = parser.parse_args()
 

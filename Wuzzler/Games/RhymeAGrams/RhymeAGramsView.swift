@@ -9,59 +9,48 @@ struct RhymeAGramsGameView: View {
         VStack(spacing: 0) {
             GameHeader(viewModel: viewModel, gameName: "RhymeAGram", onPause: onPause)
 
-            VStack(spacing: 20) {
-                Spacer()
-
-                // Pyramid (also acts as a tappable keyboard)
-                PyramidView(letters: viewModel.puzzle.letters,
-                            usedPositions: viewModel.usedPyramidPositions,
-                            onLetterTap: { letter in
-                                viewModel.typeKey(letter)
-                            })
-                    .padding(.horizontal)
-
-                Spacer()
-
-                // Answer slots
-                AnswerSlotsView(
-                    answers: viewModel.answers,
-                    selectedSlot: viewModel.selectedSlot,
-                    correctIndices: viewModel.correctAnswerIndices,
-                    isSolved: viewModel.finished,
-                    winWaveTrigger: viewModel.winWaveTrigger,
-                    onSelectSlot: { index in
-                        viewModel.selectSlot(index)
+            GeometryReader { area in
+                let width = area.size.width
+                let height = area.size.height
+                let pyramidCell = max(24, min(42, (width - 48) / 7, height * 0.077))
+                let answerCell = max(36, min(54, (width - 48) / 4, height * 0.108))
+                ScrollView {
+                    VStack(spacing: 12) {
+                        Spacer(minLength: 0)
+                        PyramidView(letters: viewModel.puzzle.letters,
+                                    usedPositions: viewModel.usedPyramidPositions,
+                                    cellSize: pyramidCell,
+                                    onLetterTap: viewModel.typeKey)
+                        Spacer(minLength: 0)
+                        AnswerSlotsView(
+                            answers: viewModel.answers,
+                            selectedSlot: viewModel.selectedSlot,
+                            correctIndices: viewModel.correctAnswerIndices,
+                            isSolved: viewModel.finished,
+                            winWaveTrigger: viewModel.winWaveTrigger,
+                            cellSize: answerCell,
+                            onSelectSlot: viewModel.selectSlot
+                        )
+                        Spacer(minLength: 0)
                     }
-                )
-                .padding(.horizontal)
-
-                Spacer()
-
-                // Keyboard
-                KeyboardView(
-                    onKeyTap: { key in
-                        if !viewModel.finished {
-                            viewModel.typeKey(key)
-                        }
-                    },
-                    onDelete: {
-                        if !viewModel.finished {
-                            viewModel.deleteKey()
-                        }
-                    }
-                )
-                .padding(.horizontal)
-                .opacity(viewModel.finished ? 0.5 : 1.0)
-
-                Spacer(minLength: 20)
+                    .frame(maxWidth: .infinity, minHeight: height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .modifier(Shake(animatableData: CGFloat(viewModel.shakeTrigger)))
             }
-            .padding(.vertical)
-            .modifier(Shake(animatableData: CGFloat(viewModel.shakeTrigger)))
+
+            KeyboardView(onKeyTap: viewModel.typeKey, onDelete: viewModel.deleteKey)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+                .frame(maxWidth: 620)
+                .opacity(viewModel.finished ? 0.5 : 1)
+                .disabled(viewModel.finished)
         }
         .overlay(alignment: .bottom) {
             if viewModel.showIncorrectFeedback {
                 IncorrectToastView()
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 164)
+                    .allowsHitTesting(false)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -74,18 +63,19 @@ private struct PyramidView: View {
     @Environment(\.gameAccent) private var gameAccent
     let letters: [String]
     let usedPositions: [[Bool]]
+    let cellSize: CGFloat
     var onLetterTap: ((String) -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 5) {
             ForEach(Array(letters.enumerated()), id: \.offset) { rowIndex, row in
                 HStack(spacing: 4) {
                     ForEach(Array(row.enumerated()), id: \.offset) { colIndex, letter in
                         let isUsed = usedPositions[rowIndex][colIndex]
                         Text(String(letter))
-                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .font(.system(size: cellSize * 0.66, weight: .bold, design: .rounded))
                             .foregroundColor(.primary)
-                            .frame(width: 36, height: 36)
+                            .frame(width: cellSize, height: cellSize)
                             .background(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .fill(gameAccent.opacity(0.3))
@@ -94,10 +84,12 @@ private struct PyramidView: View {
                             .opacity(isUsed ? 0.25 : 1.0)
                             .animation(.easeInOut(duration: 0.15), value: isUsed)
                             .onTapGesture {
-                                if !isUsed {
-                                    onLetterTap?(String(letter))
-                                }
+                                if !isUsed { onLetterTap?(String(letter)) }
                             }
+                            .accessibilityLabel("Pyramid letter \(String(letter))")
+                            .accessibilityHidden(isUsed)
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { if !isUsed { onLetterTap?(String(letter)) } }
                     }
                 }
             }
@@ -114,10 +106,11 @@ private struct AnswerSlotsView: View {
     let correctIndices: Set<Int>
     let isSolved: Bool
     let winWaveTrigger: Int
+    let cellSize: CGFloat
     let onSelectSlot: (Int) -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 7) {
             ForEach(0..<4, id: \.self) { index in
                 AnswerSlotRow(
                     answer: answers[index],
@@ -125,6 +118,7 @@ private struct AnswerSlotsView: View {
                     isCorrect: correctIndices.contains(index),
                     isSolved: isSolved,
                     winWaveTrigger: winWaveTrigger,
+                    cellSize: cellSize,
                     rowIndex: index,
                     onTap: {
                         onSelectSlot(index)
@@ -142,6 +136,7 @@ private struct AnswerSlotRow: View {
     let isCorrect: Bool
     let isSolved: Bool
     let winWaveTrigger: Int
+    let cellSize: CGFloat
     let rowIndex: Int
     let onTap: () -> Void
 
@@ -154,9 +149,9 @@ private struct AnswerSlotRow: View {
                 let isCursor = isSelected && index == cursorIndex
                 let delay = 0.05 + 0.22 * Double(rowIndex) + 0.09 * Double(index)
                 Text(letter)
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: cellSize * 0.56, weight: .bold, design: .rounded))
                     .foregroundColor(.primary)
-                    .frame(width: 50, height: 50)
+                    .frame(width: cellSize, height: cellSize)
                     .background(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(cellBackground(index: index, isCursor: isCursor))
@@ -182,7 +177,12 @@ private struct AnswerSlotRow: View {
                 onTap()
             }
         }
-        .accessibilityLabel("Answer slot")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Answer \(rowIndex + 1)")
+        .accessibilityValue(answer.isEmpty ? "Empty" : answer.map(String.init).joined(separator: ", "))
+        .accessibilityIdentifier("rhyme-answer-\(rowIndex + 1)")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { if !isSolved { onTap() } }
     }
 
     private func cellBackground(index: Int, isCursor: Bool) -> Color {

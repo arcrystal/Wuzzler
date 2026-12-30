@@ -8,7 +8,7 @@ enum ShareCardBuilder {
     /// Generates a visual 6x6 grid share card.
     /// Main diagonal cells are highlighted with a blue square, others are white.
     static func diagoneCard(time: TimeInterval, streakCount: Int) -> String {
-        let timeStr = formatTime(time)
+        let timeStr = SolveTime.formatted(time)
         var lines: [String] = []
         lines.append("Wuzzler \u{2014} Diagone")
         lines.append("\u{23F1}\u{FE0F} \(timeStr)")
@@ -39,9 +39,9 @@ enum ShareCardBuilder {
 
     /// Generates a pyramid-shaped share card with green squares for correct letters.
     static func rhymeAGramsCard(time: TimeInterval, streakCount: Int) -> String {
-        let timeStr = formatTime(time)
+        let timeStr = SolveTime.formatted(time)
         var lines: [String] = []
-        lines.append("Wuzzler \u{2014} RhymeAGrams")
+        lines.append("Wuzzler \u{2014} RhymeAGram")
         lines.append("\u{23F1}\u{FE0F} \(timeStr)")
         lines.append("")
 
@@ -78,9 +78,9 @@ enum ShareCardBuilder {
         time: TimeInterval,
         streakCount: Int
     ) -> String {
-        let timeStr = formatTime(time)
+        let timeStr = SolveTime.formatted(time)
         var lines: [String] = []
-        lines.append("Wuzzler \u{2014} TumblePuns")
+        lines.append("Wuzzler \u{2014} TumblePun")
         lines.append("\u{23F1}\u{FE0F} \(timeStr)")
         lines.append("")
 
@@ -117,13 +117,5 @@ enum ShareCardBuilder {
         }
         lines.append("https://arcrystal.github.io/Wuzzler/")
         return lines.joined(separator: "\n")
-    }
-
-    // MARK: - Helpers
-
-    private static func formatTime(_ time: TimeInterval) -> String {
-        let minutes = Int(time) / 60
-        let seconds = Int(time) % 60
-        return String(format: "%d:%02d", minutes, seconds)
     }
 }

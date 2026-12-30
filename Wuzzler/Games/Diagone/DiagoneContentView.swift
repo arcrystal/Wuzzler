@@ -6,6 +6,9 @@ struct DiagoneGameView: View {
     @Environment(\.gameAccent) private var gameAccent
     let onPause: () -> Void
 
+    @State private var showsPositions = false
+    @State private var focusPiece: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var highlightedRow: Int? = nil
     @State private var winHighlightTimer: Timer? = nil
     @State private var chipRowAssignment: [Bool] = (0..<5).map { _ in Bool.random() }
@@ -15,7 +18,10 @@ struct DiagoneGameView: View {
             let keyboardVisible = viewModel.showMainInput || viewModel.finished
             let chipPaneVisible = !viewModel.showMainInput && !viewModel.finished
             VStack(spacing: 0) {
-                GameHeader(viewModel: viewModel, gameName: "Diagone", onPause: onPause)
+                GameHeader(viewModel: viewModel, gameName: "Diagone", onPause: onPause, onOpenChips: {
+                    focusPiece = nil
+                    showsPositions = true
+                })
 
                 GeometryReader { contentGeo in
                     let layout = layout(
@@ -62,7 +68,7 @@ struct DiagoneGameView: View {
             }
             .background(Color.boardCell.opacity(0.2).ignoresSafeArea())
             .onChange(of: viewModel.isSolved, initial: false) { oldValue, newValue in
-                if newValue {
+                if newValue && !reduceMotion {
                     startRowHighlightAnimation()
                 }
             }
@@ -83,7 +89,11 @@ struct DiagoneGameView: View {
             }
         }
         .environmentObject(viewModel)
+        .sheet(isPresented: $showsPositions) {
+            ChipPositionsView(viewModel: viewModel, topRow: chipRowAssignment, focusPiece: focusPiece)
+        }
         .onDisappear {
+            viewModel.endDragging()
             winHighlightTimer?.invalidate()
             winHighlightTimer = nil
         }
@@ -123,15 +133,16 @@ struct DiagoneGameView: View {
             return 0
         }()
         let topPadding = max(8, min(18, contentSize.height * 0.025))
-        let availableBoardHeight = max(120, contentSize.height - bottomReserve - topPadding - 18)
-        let boardSide = max(120, min(maxBoardWidth, availableBoardHeight))
         let verticalSpacing = max(12, min(22, contentSize.height * 0.025))
+        let minimumSpacer = max(8, verticalSpacing * 0.5)
+        let availableBoardHeight = contentSize.height - bottomReserve - topPadding - 2 * verticalSpacing - minimumSpacer
+        let boardSide = max(120, min(maxBoardWidth, availableBoardHeight))
         return Layout(
             boardSide: boardSide,
             controlWidth: controlWidth,
             topPadding: topPadding,
             verticalSpacing: verticalSpacing,
-            minimumSpacer: max(8, verticalSpacing * 0.5)
+            minimumSpacer: minimumSpacer
         )
     }
 
@@ -141,7 +152,7 @@ struct DiagoneGameView: View {
     private func chipTrayHorizontalInset(for width: CGFloat) -> CGFloat { max(10, min(18, width * 0.035)) }
     private func chipTrayTopPadding(for width: CGFloat) -> CGFloat { max(10, min(16, width * 0.03)) }
     private func chipTrayBottomPadding(for width: CGFloat, safeAreaBottom: CGFloat) -> CGFloat {
-        max(34, min(56, width * 0.095)) + safeAreaBottom
+        chipTrayTopPadding(for: width) + safeAreaBottom
     }
     private func chipTrayScreenGutter(for width: CGFloat) -> CGFloat { max(12, min(24, width * 0.03)) }
     private let tileFactor: CGFloat = 0.85
@@ -201,9 +212,7 @@ struct DiagoneGameView: View {
         let extraGap = max(0, (targetWidth - visualWidth) / 4.0)
         let adjustedGap = gap + extraGap
         let adjustedWidth = rowVisualWidth(cellSize: cellSize, gap: adjustedGap)
-        // Diagonal chips render down/right from their slot, so center with a little rightward overhang reserved.
-        let renderedRightOverhang = cellSize * 1.35
-        let leadingInset = max(0, (rowWidth - adjustedWidth - renderedRightOverhang) / 2.0)
+        let leadingInset = max(0, (rowWidth - adjustedWidth) / 2.0)
         return computeXPositions(cellSize: cellSize, gap: adjustedGap).map { $0 + leadingInset }
     }
 
@@ -325,7 +334,10 @@ struct DiagoneGameView: View {
                 let yPos = chipYOffset(length, cellSize: cellSize, maxSpan: maxSpan)
 
                 if let piece = pieces[i] {
-                    ChipView(piece: piece, cellSize: cellSize, hidden: !viewModel.started)
+                    ChipView(piece: piece, cellSize: cellSize, hidden: !viewModel.started) {
+                        focusPiece = piece.id
+                        showsPositions = true
+                    }
                         .frame(width: span, height: span, alignment: .topLeading)
                         .offset(x: xPos, y: yPos)
                 }

@@ -1,0 +1,14 @@
+[
+  {"name":"valid rhyme","valid":true,"rhyme":{"letters":["G","AFN","SAAEE","EEAMMMM"],"solutions":["GAME","FAME","NAME","SAME"]}},
+  {"name":"repeated solution","valid":false,"rhyme":{"letters":["G","AGN","SAAEE","EEAMMMM"],"solutions":["GAME","game","NAME","SAME"]}},
+  {"name":"missing clue","valid":false},
+  {"name":"valid clue","valid":true,"definition":"A match with love on the court"},
+  {"name":"blank clue","valid":false,"definition":"   "},
+  {"name":"control","valid":false,"definition":"New\nline"},
+  {"name":"longest clue","valid":true,"length":180},
+  {"name":"too long","valid":false,"length":181},
+  {"name":"invalid answer text","valid":false,"definition":"A sport","answer":"TENNIS!"},
+  {"name":"invalid date format","valid":false,"definition":"A sport","date":"1/1/2027"},
+  {"name":"invalid date","valid":false,"definition":"A sport","date":"02/29/2027"},
+  {"name":"prelaunch cache","valid":false,"definition":"A sport","date":"12/31/2026"}
+]

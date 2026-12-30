@@ -24,6 +24,7 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
     var onExitHub: (() -> Void)? = nil
     /// Optional extra action to run on appear if extra init is needed (e.g. TumblePuns letter positions).
     var onExtraAppear: (() -> Void)? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.gameAccent) private var gameAccent
 
@@ -64,7 +65,7 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
             }
         }
         .overlay {
-            ConfettiView(trigger: confettiTrigger, colors: confettiColors)
+            if !reduceMotion { ConfettiView(trigger: confettiTrigger, colors: confettiColors) }
         }
         .overlay {
             PersonalBestToast(isShowing: $showPersonalBest)
@@ -78,6 +79,12 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
                 viewModel.startGame()
                 showHub = false
             } else {
+                showHub = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .puzzleDayDidChange)) { _ in
+            if viewModel.refreshEligibility() {
+                viewModel.pause()
                 showHub = true
             }
         }
@@ -104,7 +111,7 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
 
                 // 4. Switch to hub 3/4 through the confetti animation.
                 let confettiVisualDuration: TimeInterval = 3.5
-                let hubDelay = confettiDelay + confettiVisualDuration * 0.75
+                let hubDelay = reduceMotion ? 0.5 : confettiDelay + confettiVisualDuration * 0.75
                 DispatchQueue.main.asyncAfter(deadline: .now() + hubDelay) {
                     showHub = true
                 }
@@ -128,16 +135,6 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
                         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
                             withAnimation { showMilestone = true }
                         }
-                    }
-
-                    LeaderboardService.shared.submitDailySolve(
-                        game: gameType,
-                        time: finishTime,
-                        date: viewModel.puzzleDate
-                    )
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        LeaderboardService.shared.submitSweepIfComplete(on: viewModel.puzzleDate)
-                        AchievementService.shared.reportDailySolve(game: gameType, date: viewModel.puzzleDate)
                     }
                 }
             }
@@ -163,6 +160,13 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
     }
 
     // MARK: - Hub
+
+    private var progressMessage: String {
+        if viewModel.countsTowardStats {
+            return gameCleared ? "Board cleared. Your daily time is saved." : "You're in the middle of today's puzzle."
+        }
+        return "Practice for \(archiveDateLabel). Only solves finished on the puzzle’s UTC day count toward stats and rankings."
+    }
 
     private var startHub: some View {
         VStack(spacing: 0) {
@@ -203,7 +207,7 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
                     }
 
                 case .inProgress:
-                    Text(gameCleared ? "Game cleared." : (viewModel.countsTowardStats ? "You're in the middle of today's puzzle." : "Practice puzzle in progress."))
+                    Text(progressMessage)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
@@ -215,12 +219,8 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
 
                     Button(action: {
                         UIApplication.shared.endEditing()
-                        if gameCleared {
-                            gameCleared = false
-                            viewModel.startGame()
-                        } else {
-                            viewModel.resume()
-                        }
+                        gameCleared = false
+                        viewModel.resume()
                         showHub = false
                     }) {
                         Text(gameCleared ? "Play" : "Resume")
@@ -257,7 +257,7 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
                     Text("Great job!")
                         .font(.title3.weight(.semibold))
 
-                    Text("Time: \(String(format: "%02d:%02d", Int(viewModel.finishTime) / 60, Int(viewModel.finishTime) % 60))")
+                    Text("Time: \(viewModel.elapsedTimeString)")
                         .font(.system(size: 28, weight: .heavy, design: .rounded))
                         .monospacedDigit()
 
@@ -296,7 +296,8 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
             .padding(.horizontal, 40)
             .padding(.bottom, 40)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, 12)
+        .scrollIfNeeded()
         .background(Color.boardCell.opacity(0.2).ignoresSafeArea())
         .overlay {
             if showTutorial {
@@ -325,25 +326,44 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
 
     // MARK: - Header (public for game views to use)
 
-    static func header(viewModel: VM, gameName: String, gameAccent: Color, onPause: @escaping () -> Void) -> some View {
+    static func header(viewModel: VM, gameName: String, gameAccent: Color, onPause: @escaping () -> Void,
+                       onOpenChips: (() -> Void)?) -> some View {
         HStack {
             Button {
                 UIApplication.shared.endEditing()
                 onPause()
             } label: {
-                Label("Back", systemImage: "chevron.backward")
-                    .font(.headline)
+                Group {
+                    if onOpenChips != nil {
+                        Image(systemName: "chevron.backward")
+                    } else {
+                        Label("Back", systemImage: "chevron.backward")
+                    }
+                }
+                .font(.headline)
+                .frame(minWidth: 44, minHeight: 44)
             }
+            .accessibilityLabel("Back")
+            .layoutPriority(1)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             Text(gameName)
                 .font(.headline)
+                .minimumScaleFactor(0.55)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             if viewModel.started && !viewModel.finished {
-                HStack(spacing: 8) {
+                HStack(spacing: 2) {
+                    if let onOpenChips {
+                        Button(action: onOpenChips) {
+                            Image(systemName: "list.bullet")
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Chip positions")
+                    }
                     Text(viewModel.elapsedTimeString)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
@@ -354,22 +374,27 @@ struct GameFlowView<GameContent: View, IconView: View, VM: GameFlowViewModel>: V
                         Image(systemName: "pause.fill")
                             .font(.subheadline)
                             .foregroundColor(.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Pause Game")
                 }
-                .frame(width: 75, alignment: .trailing)
+                .layoutPriority(1)
             } else if viewModel.started && viewModel.finished {
                 Text(viewModel.elapsedTimeString)
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .monospacedDigit()
-                    .frame(width: 75, alignment: .trailing)
+                    .layoutPriority(1)
             } else {
                 Color.clear.frame(width: 75)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
+        .lineLimit(1)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 4)
         .background(Color.boardCell.opacity(0.1))
     }
 }
@@ -381,13 +406,29 @@ struct GameHeader<VM: GameFlowViewModel>: View {
     let gameName: String
     @Environment(\.gameAccent) private var gameAccent
     let onPause: () -> Void
+    var onOpenChips: (() -> Void)? = nil
 
     var body: some View {
         GameFlowView<EmptyView, EmptyView, VM>.header(
             viewModel: viewModel,
             gameName: gameName,
             gameAccent: gameAccent,
-            onPause: onPause
+            onPause: onPause,
+            onOpenChips: onOpenChips
         )
+    }
+}
+
+
+extension View {
+    /// Let compact heights and accessibility text scroll without moving
+    /// navigation or controls outside the reachable content area.
+    func scrollIfNeeded() -> some View {
+        GeometryReader { geometry in
+            ScrollView {
+                self.frame(maxWidth: .infinity, minHeight: geometry.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
     }
 }

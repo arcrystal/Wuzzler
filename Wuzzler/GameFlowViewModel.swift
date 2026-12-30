@@ -19,15 +19,20 @@ class GameFlowViewModel: ObservableObject {
     @Published var showIncorrectFeedback: Bool = false
 
     // MARK: - Shared Private State
-    var timerCancellable: AnyCancellable?
-    var startDate: Date?
-    var saveWorkItem: DispatchWorkItem?
+    private var timerCancellable: AnyCancellable?
+    private var activeSince: ContinuousClock.Instant?
+    private var accumulated: TimeInterval = 0
+    private var saveWorkItem: DispatchWorkItem?
+    private var playerAtStart: String?
+    private let puzzleID: String?
+    private let currentDay: () -> Date
+    var clockNow: () -> ContinuousClock.Instant = { .now }
 
     // MARK: - Required Subclass Properties
     let storageKeyPrefix: String
     let gameType: GameType
     let puzzleDate: Date
-    let countsTowardStats: Bool
+    @Published private(set) var countsTowardStats: Bool
 
     /// Exact time from wave trigger to last bounce settling.
     /// Subclasses should compute this from their animation parameters.
@@ -49,67 +54,57 @@ class GameFlowViewModel: ObservableObject {
 
     // MARK: - DailyMeta Persistence
 
-    struct DailyMeta: Codable {
-        var started: Bool
-        var finished: Bool
-        var elapsedTime: TimeInterval
-        var finishTime: TimeInterval
-        var lastUpdated: Date
-        var isPractice: Bool?
-    }
-
     var metaKey: String {
         "\(persistencePrefix)_meta_\(puzzleDateString)"
     }
 
-    func loadDailyMeta() -> DailyMeta? {
-        guard let data = UserDefaults.standard.data(forKey: metaKey) else { return nil }
-        return try? JSONDecoder().decode(DailyMeta.self, from: data)
-    }
-
-    func saveDailyMeta(started: Bool? = nil,
-                       finished: Bool? = nil,
-                       elapsedTime: TimeInterval? = nil,
-                       finishTime: TimeInterval? = nil) {
-        var current = loadDailyMeta() ?? DailyMeta(started: false, finished: false, elapsedTime: 0, finishTime: 0, lastUpdated: Date())
-        if let s = started { current.started = s }
-        if let f = finished { current.finished = f }
-        if let e = elapsedTime { current.elapsedTime = e }
-        if let ft = finishTime { current.finishTime = ft }
-        current.isPractice = !countsTowardStats
-        current.lastUpdated = Date()
-        if let data = try? JSONEncoder().encode(current) {
+    private func saveDailyMeta() {
+        let meta = DailyMeta(started: started, finished: finished, elapsedTime: elapsedTime,
+                             finishTime: finishTime, lastUpdated: Date(), isPractice: !countsTowardStats,
+                             puzzleID: puzzleID, playerAtStart: playerAtStart)
+        if let data = try? JSONEncoder().encode(meta) {
             UserDefaults.standard.set(data, forKey: metaKey)
         }
     }
 
-    // MARK: - Init
-
-    init(storageKeyPrefix: String, gameType: GameType, puzzleDate: Date = Date(), countsTowardStats: Bool? = nil) {
+    init(storageKeyPrefix: String, gameType: GameType, puzzleDate: Date,
+         countsTowardStats: Bool? = nil, currentDay: @escaping () -> Date = { PuzzleDay.today }) {
         self.storageKeyPrefix = storageKeyPrefix
         self.gameType = gameType
-        self.puzzleDate = puzzleDate
-        self.countsTowardStats = countsTowardStats ?? PuzzleDay.isToday(puzzleDate)
+        self.puzzleDate = PuzzleDay.startOfDay(for: puzzleDate)
+        self.puzzleID = PuzzleContentService.shared.manifest()?.identity(for: gameType, on: puzzleDate)
+        self.currentDay = currentDay
+        self.countsTowardStats = (countsTowardStats ?? true) && PuzzleDay.startOfDay(for: puzzleDate) == currentDay()
 
-        // Migration: if puzzleDate is today and legacy key has data but new key doesn't, migrate
-        if self.countsTowardStats && PuzzleDay.isToday(puzzleDate) {
-            let legacyKey = "\(storageKeyPrefix)_state"
-            let newKey = "\(storageKeyPrefix)_state_\(PuzzleDay.storageKey(for: puzzleDate))"
-            if UserDefaults.standard.data(forKey: legacyKey) != nil &&
-               UserDefaults.standard.data(forKey: newKey) == nil {
-                let data = UserDefaults.standard.data(forKey: legacyKey)
-                UserDefaults.standard.set(data, forKey: newKey)
-                UserDefaults.standard.removeObject(forKey: legacyKey)
-            }
+        // Seed practice once from an unfinished daily. Keep the original daily
+        // record intact for history, including after clearing or solving practice.
+        if !self.countsTowardStats, self.puzzleDate < currentDay(),
+           DailyMeta.load(key: metaKey) == nil,
+           var daily = DailyMeta.load(key: "\(storageKeyPrefix)_meta_\(puzzleDateString)"),
+           daily.started, !daily.finished {
+            let stateKey = "\(storageKeyPrefix)_state_\(puzzleDateString)"
+            daily.isPractice = true
+            daily.playerAtStart = nil
+            UserDefaults.standard.set(UserDefaults.standard.data(forKey: stateKey), forKey: storageKey)
+            UserDefaults.standard.set(try? JSONEncoder().encode(daily), forKey: metaKey)
         }
 
-        let meta = self.loadDailyMeta()
-        if let meta = meta {
-            self.started = meta.started
-            self.finished = meta.finished
-            self.elapsedTime = meta.elapsedTime
-            self.finishTime = meta.finishTime
+        if let meta = DailyMeta.load(key: metaKey) {
+            started = meta.started
+            finished = meta.finished
+            elapsedTime = meta.elapsedTime
+            finishTime = meta.finishTime
+            playerAtStart = meta.playerAtStart
         }
+    }
+
+    /// Eligibility can only change from daily to practice during a session.
+    @discardableResult
+    func refreshEligibility() -> Bool {
+        guard countsTowardStats, !finished, puzzleDate != currentDay() else { return false }
+        countsTowardStats = false
+        playerAtStart = nil
+        return true
     }
 
     // MARK: - Template Methods (override in subclasses)
@@ -135,68 +130,70 @@ class GameFlowViewModel: ObservableObject {
 
     func startGame() {
         guard !started else { return }
+        refreshEligibility()
         started = true
-        startDate = Date()
         elapsedTime = 0
+        playerAtStart = countsTowardStats ? GameCenterService.shared.authenticatedPlayerID : nil
         onStartGame()
-        saveDailyMeta(started: true, finished: false, elapsedTime: 0, finishTime: 0)
+        saveState()
         startTimer()
     }
 
     func pause() {
         guard started, !finished else { return }
         stopTimer()
-        saveWorkItem?.cancel()
+        refreshEligibility()
         onPause()
         saveState()
-        saveDailyMeta(elapsedTime: elapsedTime)
     }
 
     func resume() {
         guard started, !finished else { return }
+        refreshEligibility()
         onResume()
         startTimer()
     }
 
     func clearGame() {
+        guard !finished || !countsTowardStats else { return }
         stopTimer()
-        saveWorkItem?.cancel()
-        startDate = nil
-        started = false
+        refreshEligibility()
+        // A reset clears the board, never the clock for a ranked attempt.
+        if !countsTowardStats { elapsedTime = 0 }
         finished = false
-        elapsedTime = 0
         finishTime = 0
         showIncorrectFeedback = false
         onClearGame()
-        UserDefaults.standard.removeObject(forKey: storageKey)
-        UserDefaults.standard.removeObject(forKey: metaKey)
+        saveState()
     }
 
-    /// Call from subclass when user submits an answer (all fields filled).
     func submitAnswer() {
-        guard !finished else { return }
-        if checkGameSolved() {
-            // Set minimal state and start the animation immediately.
-            finished = true
-            finishTime = elapsedTime
-            stopTimer()
-            runWinSequence()
-
-            // Defer expensive work (persistence) so it doesn't
-            // block the first frames of the win animation.
-            DispatchQueue.main.async { [self] in
-                saveDailyMeta(started: true, finished: true, elapsedTime: elapsedTime, finishTime: finishTime)
-                saveState()
-            }
-        } else {
+        guard started, !finished, activeSince != nil else { return }
+        guard checkGameSolved() else {
             triggerIncorrectFeedback()
             onIncorrectAttempt()
+            return
         }
+
+        stopTimer()
+        refreshEligibility()
+        finished = true
+        finishTime = elapsedTime
+        saveState()
+        if countsTowardStats {
+            GameCenterService.shared.recordSolve(game: gameType, time: finishTime,
+                                                 date: puzzleDate, startedBy: playerAtStart)
+        }
+        runWinSequence()
     }
 
     // MARK: - Win Sequence
 
     open func runWinSequence() {
+        if UIAccessibility.isReduceMotionEnabled {
+            Haptics.notify(.success)
+            return
+        }
         // Defer to next run loop so SwiftUI has time to mount the game
         // view when replaying from the hub (showHub toggles first).
         DispatchQueue.main.async { [weak self] in
@@ -213,7 +210,7 @@ class GameFlowViewModel: ObservableObject {
     func triggerIncorrectFeedback() {
         Haptics.notify(.warning)
         withAnimation(.easeIn(duration: 0.12)) {
-            shakeTrigger += 1
+            if !UIAccessibility.isReduceMotionEnabled { shakeTrigger += 1 }
             showIncorrectFeedback = true
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
@@ -226,24 +223,41 @@ class GameFlowViewModel: ObservableObject {
     // MARK: - Timer
 
     var elapsedTimeString: String {
-        let t = finished ? finishTime : elapsedTime
+        if finished { return SolveTime.formatted(finishTime) }
+        let t = elapsedTime
         let minutes = Int(t) / 60
         let seconds = Int(t) % 60
         return String(format: "%02d:%02d", minutes, seconds)
     }
 
-    func startTimer() {
-        guard timerCancellable == nil else { return }
-        startDate = Date().addingTimeInterval(-elapsedTime)
+    private func startTimer() {
+        guard activeSince == nil else { return }
+        accumulated = elapsedTime
+        activeSince = clockNow()
         timerCancellable = Timer.publish(every: 1.0, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
-                guard let self = self, let start = self.startDate else { return }
-                self.elapsedTime = Date().timeIntervalSince(start)
+                guard let self else { return }
+                let previous = Int(self.elapsedTime / 5)
+                self.sampleTimer()
+                if previous != Int(self.elapsedTime / 5) {
+                    self.refreshEligibility()
+                    self.saveDailyMeta()
+                }
             }
     }
 
-    func stopTimer() {
+    // The display timer never determines a score. Account for every fraction
+    // of each active interval, even when paused before the first tick.
+    private func sampleTimer() {
+        guard let activeSince else { return }
+        let duration = activeSince.duration(to: clockNow()).components
+        elapsedTime = accumulated + max(0, Double(duration.seconds) + Double(duration.attoseconds) / 1e18)
+    }
+
+    private func stopTimer() {
+        sampleTimer()
+        activeSince = nil
         timerCancellable?.cancel()
         timerCancellable = nil
     }
@@ -251,9 +265,14 @@ class GameFlowViewModel: ObservableObject {
     // MARK: - State Persistence
 
     func saveState() {
+        saveWorkItem?.cancel()
+        saveWorkItem = nil
+        refreshEligibility()
+        sampleTimer()
         if let data = encodeGameState() {
             UserDefaults.standard.set(data, forKey: storageKey)
         }
+        saveDailyMeta()
     }
 
     func loadSavedState() -> Data? {

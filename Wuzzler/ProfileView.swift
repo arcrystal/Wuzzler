@@ -1,6 +1,4 @@
 import SwiftUI
-@preconcurrency import StoreKit
-import UIKit
 
 struct ProfileView: View {
     @EnvironmentObject private var gameCenter: GameCenterService
@@ -127,41 +125,20 @@ struct ProfileView: View {
 
     private var feedbackCard: some View {
         MeCard(title: "Support") {
-            Button(action: requestReview) {
-                MeNavigationLabel(title: "Rate & Review", systemImage: "star")
+            Link(destination: SecurityPolicy.supportURL) {
+                MeNavigationLabel(title: "Help & Support", systemImage: "questionmark.bubble")
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("me-support")
 
             MeDivider()
 
-            Button(action: openBetaSupport) {
-                MeNavigationLabel(title: "Beta Support", systemImage: "questionmark.bubble")
-            }
-            .buttonStyle(.plain)
-
-            MeDivider()
-
-            Button(action: openPrivacyPolicy) {
+            Link(destination: SecurityPolicy.privacyURL) {
                 MeNavigationLabel(title: "Privacy", systemImage: "hand.raised")
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("me-privacy")
         }
-    }
-
-    @MainActor
-    private func requestReview() {
-        if let scene = UIApplication.shared.connectedScenes
-            .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene {
-            AppStore.requestReview(in: scene)
-        }
-    }
-
-    private func openBetaSupport() {
-        UIApplication.shared.open(SecurityPolicy.supportURL)
-    }
-
-    private func openPrivacyPolicy() {
-        UIApplication.shared.open(SecurityPolicy.privacyURL)
     }
 }
 
@@ -282,17 +259,12 @@ private struct ProfileBestRow: View {
 
             Spacer()
 
-            Text(bestTime.map(Self.formatTime) ?? "–")
+            Text(bestTime.map(SolveTime.formatted) ?? "–")
                 .font(.body.monospacedDigit().weight(.semibold))
                 .foregroundStyle(bestTime == nil ? .secondary : .primary)
         }
         .frame(minHeight: 56)
         .accessibilityElement(children: .combine)
-    }
-
-    private static func formatTime(_ time: TimeInterval) -> String {
-        let total = max(0, Int(time.rounded()))
-        return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
 

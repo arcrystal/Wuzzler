@@ -67,7 +67,7 @@ struct MainTabView: View {
                 }
 
                 persistentTab(.friends) {
-                    LeaderboardsView()
+                    LeaderboardsView(isVisible: selectedTab == .friends)
                 }
 
                 persistentTab(.me) {

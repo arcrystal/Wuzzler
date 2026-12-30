@@ -1,7 +1,14 @@
 import Foundation
 
+extension Notification.Name {
+    static let puzzleDayDidChange = Notification.Name("PuzzleDayDidChange")
+}
+
 enum PuzzleDay {
     static let timeZone = TimeZone(secondsFromGMT: 0)!
+    static let firstDay = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1))!
+    private static let storageFormatter = formatter("yyyy-MM-dd")
+    private static let puzzleFormatter = formatter("MM/dd/yyyy")
 
     static var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -12,7 +19,10 @@ enum PuzzleDay {
     }
 
     static var today: Date {
-        startOfDay(for: Date())
+        #if DEBUG
+        if let day = SecurityPolicy.uiTestDay { return day }
+        #endif
+        return startOfDay(for: Date())
     }
 
     static func startOfDay(for date: Date) -> Date {
@@ -20,7 +30,7 @@ enum PuzzleDay {
     }
 
     static func isToday(_ date: Date) -> Bool {
-        storageKey(for: date) == storageKey(for: Date())
+        startOfDay(for: date) == today
     }
 
     static func addDays(_ days: Int, to date: Date) -> Date {
@@ -28,11 +38,11 @@ enum PuzzleDay {
     }
 
     static func storageKey(for date: Date) -> String {
-        formatter("yyyy-MM-dd").string(from: startOfDay(for: date))
+        storageFormatter.string(from: date)
     }
 
     static func puzzleKey(for date: Date) -> String {
-        formatter("MM/dd/yyyy").string(from: startOfDay(for: date))
+        puzzleFormatter.string(from: date)
     }
 
     static func displayDate(_ date: Date, style: DateFormatter.Style = .medium) -> String {
@@ -52,11 +62,15 @@ enum PuzzleDay {
     }
 
     static func date(fromStorageKey key: String) -> Date? {
-        formatter("yyyy-MM-dd").date(from: key)
+        guard key.utf8.count == 10, let date = storageFormatter.date(from: key),
+              storageKey(for: date) == key else { return nil }
+        return date
     }
 
     static func date(fromPuzzleKey key: String) -> Date? {
-        formatter("MM/dd/yyyy").date(from: key)
+        guard key.utf8.count == 10, let date = puzzleFormatter.date(from: key),
+              puzzleKey(for: date) == key else { return nil }
+        return date
     }
 
     static func leaderboardContext(for date: Date) -> Int {

@@ -15,6 +15,7 @@ struct TutorialOverlay: View {
     let accentColor: Color
     let onDismiss: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var currentStep: Int = 0
     @State private var appeared: Bool = false
 
@@ -58,10 +59,12 @@ struct TutorialOverlay: View {
 
                 Spacer()
             }
+            .scrollIfNeeded()
             .opacity(appeared ? 1 : 0)
-            .scaleEffect(appeared ? 1 : 0.92)
+            .scaleEffect(appeared || reduceMotion ? 1 : 0.92)
         }
-        .animation(.easeOut(duration: 0.3), value: appeared)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: appeared)
+        .accessibilityAddTraits(.isModal)
         .onAppear {
             appeared = true
         }
@@ -135,7 +138,7 @@ struct TutorialOverlay: View {
             // Next / Get Started button
             Button {
                 if currentStep < steps.count - 1 {
-                    withAnimation(.easeInOut(duration: 0.3)) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
                         currentStep += 1
                     }
                 } else {

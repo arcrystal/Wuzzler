@@ -82,23 +82,41 @@ class RhymeAGramsEngine {
         state.selectedSlot = index
     }
 
-    /// Check if the puzzle is solved (all answers match solutions, order doesn't matter)
+    // Each entry is a complete, reviewed rhyme. Matching the exact inventory
+    // prevents combining individually valid words that reuse a pyramid letter.
+    private static let alternateRhymes = [
+        ["BEEP", "HEAP", "REAP", "WEEP"],
+        ["BOAR", "MORE", "ROAR", "SORE"],
+        ["BEAT", "FEET", "MEAT", "SEAT"],
+        ["BEET", "FEAT", "MEAT", "SEAT"],
+        ["BEAT", "FEET", "HEAT", "MEET"],
+        ["BEET", "FEAT", "HEAT", "MEET"],
+        ["MANE", "PAIN", "SANE", "VAIN"],
+        ["DYED", "RIDE", "TIDE", "WIDE"],
+        ["EYED", "HIDE", "TIED", "VIED"],
+        ["CARE", "HAIR", "MARE", "PARE"],
+        ["CARE", "HARE", "MARE", "PAIR"],
+        ["BARE", "DARE", "FAIR", "TEAR"]
+    ]
+
+    private lazy var acceptedSolutions: [Set<String>] = {
+        let letters = puzzle.letters.joined().sorted()
+        return [Set(puzzle.solutions)] + Self.alternateRhymes
+            .filter { $0.joined().sorted() == letters }
+            .map { Set($0) }
+    }()
+
     var isSolved: Bool {
-        let userAnswers = Set(state.answers.filter { $0.count == 4 })
-        let solutionSet = Set(puzzle.solutions)
-        return userAnswers == solutionSet && userAnswers.count == 4
+        let answers = Set(state.answers)
+        return answers.count == 4 && acceptedSolutions.contains(answers)
     }
 
     /// Get indices of correct answers
     var correctAnswerIndices: Set<Int> {
-        var correct = Set<Int>()
-        let solutionSet = Set(puzzle.solutions)
-        for (index, answer) in state.answers.enumerated() {
-            if answer.count == 4 && solutionSet.contains(answer) {
-                correct.insert(index)
-            }
-        }
-        return correct
+        acceptedSolutions.map { solution -> Set<Int> in
+            var unused = solution
+            return Set(state.answers.indices.filter { unused.remove(state.answers[$0]) != nil })
+        }.max { $0.count < $1.count } ?? []
     }
 }
 

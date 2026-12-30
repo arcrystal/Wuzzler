@@ -5,10 +5,13 @@ on:
     - cron: '17 12 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   validate-endpoint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Validate published manifest
-        run: Scripts/check_content_endpoint.py --minimum-future-days 30
+        run: Scripts/check_content_endpoint.py --minimum-future-days 30 --match-source

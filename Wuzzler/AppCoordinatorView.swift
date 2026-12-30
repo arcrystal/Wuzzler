@@ -6,6 +6,9 @@ struct RootCoordinatorView: View {
         case main
     }
 
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var refresh = PuzzleRefreshController()
     @State private var route: Route = .splash
     @State private var activeGame: GameLaunch?
     @StateObject private var gameCenter = GameCenterService.shared
@@ -30,6 +33,23 @@ struct RootCoordinatorView: View {
             }
         }
         .environmentObject(gameCenter)
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            refresh.setActive(phase == .active)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            refresh.refresh()
+        }
+        .alert(item: Binding(
+            get: { activeGame == nil && gameCenter.presentation == nil && route == .main ? gameCenter.guestImport : nil },
+            set: { gameCenter.guestImport = $0 }
+        )) { request in
+            Alert(
+                title: Text("Share guest results with \(request.name)?"),
+                message: Text("Add this device’s guest achievements and today’s guest scores to this Game Center account. Your local progress stays on this device either way."),
+                primaryButton: .default(Text("Share Results")) { gameCenter.resolveGuestImport(request, share: true) },
+                secondaryButton: .cancel(Text("Keep Local")) { gameCenter.resolveGuestImport(request, share: false) }
+            )
+        }
         .fullScreenCover(item: $activeGame, onDismiss: {
             gameCenter.setAccessPointVisible(true)
             NotificationCenter.default.post(name: .gameProgressDidChange, object: nil)
@@ -51,17 +71,13 @@ struct RootCoordinatorView: View {
 
     private func boot() async {
         gameCenter.authenticate()
-        Task.detached(priority: .utility) {
-            await PuzzleContentService.shared.refresh()
-        }
         await Task.detached(priority: .userInitiated) {
             GameEngine.warmUp()
             _ = RhymeAGramsPuzzleLibrary.loadPuzzleMap()
             _ = TumblePunsPuzzleLibrary.loadPuzzleMap()
-            PuzzleContentService.shared.logMissingTodayPuzzles()
         }.value
-        try? await Task.sleep(nanoseconds: 1_200_000_000)
-        withAnimation(.easeOut(duration: 0.4)) {
+        if !reduceMotion { try? await Task.sleep(for: .milliseconds(1200)) }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.4)) {
             route = .main
         }
     }
@@ -71,6 +87,7 @@ typealias AppCoordinatorView = RootCoordinatorView
 
 // MARK: - Splash Screen
 struct SplashScreen: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var settled = false
     @State private var tileOpacities: [Double] = Array(repeating: 0, count: 7)
     @State private var sheenValues: [Double] = Array(repeating: 0, count: 7)
@@ -83,6 +100,11 @@ struct SplashScreen: View {
             WuzzlerSplashLogo(settled: settled, tileOpacities: tileOpacities, sheenValues: sheenValues)
         }
         .onAppear {
+            if reduceMotion {
+                settled = true
+                tileOpacities = Array(repeating: 1, count: 7)
+                return
+            }
             // Phase 1: Tiles pop in one by one (staggered over ~0.7s)
             for i in 0..<7 {
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.7).delay(Double(i) * 0.08)) {

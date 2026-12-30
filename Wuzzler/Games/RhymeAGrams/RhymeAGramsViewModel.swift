@@ -16,17 +16,15 @@ final class RhymeAGramsViewModel: GameFlowViewModel {
         0.98 + 0.50
     }
 
-    init(puzzleDate: Date = Date(), countsTowardStats: Bool? = nil) {
+    init(puzzleDate: Date = PuzzleDay.today, countsTowardStats: Bool? = nil,
+         currentDay: @escaping () -> Date = { PuzzleDay.today }) {
         let puzzle = RhymeAGramsPuzzleLibrary.loadPuzzle(for: puzzleDate)
         self.engine = RhymeAGramsEngine(puzzle: puzzle)
-        super.init(storageKeyPrefix: "rhymeagrams", gameType: .rhymeAGrams, puzzleDate: puzzleDate, countsTowardStats: countsTowardStats)
+        super.init(storageKeyPrefix: "rhymeagrams", gameType: .rhymeAGrams, puzzleDate: puzzleDate,
+                   countsTowardStats: countsTowardStats, currentDay: currentDay)
 
-        // Restore game state if meta indicates we started this puzzle
-        if started, let data = loadSavedState(),
-           let savedState = try? JSONDecoder().decode(RhymeAGramsState.self, from: data) {
-            self.engine = RhymeAGramsEngine(puzzle: puzzle, state: savedState)
-            self.answers = savedState.answers
-            self.selectedSlot = savedState.selectedSlot
+        if started, let data = loadSavedState() {
+            _ = restoreGameState(from: data)
         }
     }
 
@@ -59,7 +57,10 @@ final class RhymeAGramsViewModel: GameFlowViewModel {
     }
 
     override func restoreGameState(from data: Data) -> Bool {
-        guard let state = try? JSONDecoder().decode(RhymeAGramsState.self, from: data) else { return false }
+        guard let state = try? JSONDecoder().decode(RhymeAGramsState.self, from: data),
+              state.answers.count == 4, state.answers.indices.contains(state.selectedSlot),
+              state.answers.allSatisfy({ $0.isEmpty || ($0.count <= 4 && PuzzleContentService.isLettersOnly($0)) })
+        else { return false }
         engine = RhymeAGramsEngine(puzzle: engine.puzzle, state: state)
         answers = state.answers
         selectedSlot = state.selectedSlot
@@ -69,11 +70,13 @@ final class RhymeAGramsViewModel: GameFlowViewModel {
     // MARK: - Game Actions
 
     func selectSlot(_ index: Int) {
+        guard !finished, answers.indices.contains(index) else { return }
         selectedSlot = index
         engine.selectSlot(index)
     }
 
     func typeKey(_ key: String) {
+        guard !finished else { return }
         engine.appendLetter(key)
         answers = engine.state.answers
         debouncedSave()
@@ -91,6 +94,7 @@ final class RhymeAGramsViewModel: GameFlowViewModel {
     }
 
     func deleteKey() {
+        guard !finished else { return }
         // If current slot is empty, move to the previous non-empty slot
         if answers[selectedSlot].isEmpty {
             for i in 1...3 {

@@ -6,6 +6,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ios-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -21,57 +24,28 @@ jobs:
             lane: xcode26-baseline
             runner: macos-26
             xcode: '26.6'
-            download_platform: true
             expected_xcode_build: 17F113
             expected_sdk: iphoneos26.5
-            advisory: false
-          - name: Xcode 27 preview advisory
-            lane: xcode27-preview
+          - name: Xcode 27.3 TestFlight toolchain
+            lane: xcode27-release
             runner: xcode-27
-            xcode: default
-            download_platform: false
-            expected_xcode_build: ''
-            expected_sdk: ''
-            advisory: true
+            xcode: '27.3'
+            expected_xcode_build: 27C47
+            expected_sdk: iphoneos27.3
     runs-on: ${{ matrix.runner }}
-    continue-on-error: ${{ matrix.advisory }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
-      - name: Select Xcode ${{ matrix.xcode }}
-        if: matrix.xcode != 'default'
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: ${{ matrix.xcode }}
-
-      - name: Confirm Xcode 27 preview runner
-        if: matrix.lane == 'xcode27-preview'
-        run: |
-          xcodebuild -version | tee "$RUNNER_TEMP/xcode27-runner-version.log"
-          xcodebuild -version | head -1 | grep -Eq '^Xcode 27([.]|$)'
-
       - name: Run shared release gate
         env:
-          WUZZLER_LANE: ${{ matrix.lane }}
-          DOWNLOAD_PLATFORM: ${{ matrix.download_platform }}
-          EXPECTED_XCODE_BUILD: ${{ matrix.expected_xcode_build }}
-          EXPECTED_SDK: ${{ matrix.expected_sdk }}
+          DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
         run: |
-          arguments=(
-            --lane "$WUZZLER_LANE"
-            --output-dir "$RUNNER_TEMP/release-gate-$WUZZLER_LANE"
-          )
-          if [[ "$DOWNLOAD_PLATFORM" == "true" ]]; then
-            arguments+=(--download-platform)
-          fi
-          if [[ -n "$EXPECTED_XCODE_BUILD" ]]; then
-            arguments+=(--expected-xcode-build "$EXPECTED_XCODE_BUILD")
-          fi
-          if [[ -n "$EXPECTED_SDK" ]]; then
-            arguments+=(--expected-sdk "$EXPECTED_SDK")
-          fi
-          Scripts/run_release_gate.sh "${arguments[@]}"
+          Scripts/run_release_gate.sh \
+            --lane "${{ matrix.lane }}" \
+            --output-dir "$RUNNER_TEMP/release-gate-${{ matrix.lane }}" \
+            --expected-xcode-build "${{ matrix.expected_xcode_build }}" \
+            --expected-sdk "${{ matrix.expected_sdk }}"
 
       - name: Upload diagnostics
         if: always()
@@ -79,7 +53,6 @@ jobs:
         with:
           name: ios-release-gate-${{ matrix.lane }}-${{ github.run_number }}
           path: |
-            ${{ runner.temp }}/xcode27-runner-version.log
             ${{ runner.temp }}/release-gate-${{ matrix.lane }}/*.log
             ${{ runner.temp }}/release-gate-${{ matrix.lane }}/*.xcresult
           if-no-files-found: ignore

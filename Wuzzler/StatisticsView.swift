@@ -2,6 +2,7 @@ import SwiftUI
 
 struct StatisticsView: View {
     @State private var selectedGame: GameType = .diagone
+    @State private var currentDay = PuzzleDay.today
     @State private var showCombined = false
 
     var body: some View {
@@ -31,6 +32,9 @@ struct StatisticsView: View {
                 }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .puzzleDayDidChange)) { _ in
+            currentDay = PuzzleDay.today
+        }
         .navigationTitle("Statistics")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -39,7 +43,7 @@ struct StatisticsView: View {
 
     @ViewBuilder
     private func gameStatsContent(for game: GameType) -> some View {
-        let stats = Self.computeStats(for: game)
+        let stats = Self.computeStats(for: game, currentDay: currentDay)
         let entries = Self.loadEntries(for: game)
         let countedEntries = entries.filter { Self.countsTowardStats($0.meta) }
 
@@ -52,8 +56,8 @@ struct StatisticsView: View {
 
                 // Time stats
                 HStack(spacing: 0) {
-                    statColumn("Best Time", value: formatTime(stats.bestTime))
-                    statColumn("Avg Time", value: formatTime(stats.averageTime))
+                    statColumn("Best Time", value: SolveTime.formatted(stats.bestTime))
+                    statColumn("Avg Time", value: SolveTime.formatted(stats.averageTime))
                 }
 
                 // Personal best indicator
@@ -142,7 +146,7 @@ struct StatisticsView: View {
                 // Per-game breakdown
                 HStack(spacing: 0) {
                     ForEach(GameType.allCases) { game in
-                        let s = Self.computeStats(for: game)
+                        let s = Self.computeStats(for: game, currentDay: currentDay)
                         VStack(spacing: 4) {
                             Circle()
                                 .fill(game.accentColor)
@@ -231,22 +235,7 @@ struct StatisticsView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func formatTime(_ time: TimeInterval) -> String {
-        let minutes = Int(time) / 60
-        let seconds = Int(time) % 60
-        return String(format: "%d:%02d", minutes, seconds)
-    }
-
     // MARK: - Stats Computation
-
-    fileprivate struct DailyMeta: Codable {
-        var started: Bool
-        var finished: Bool
-        var elapsedTime: TimeInterval
-        var finishTime: TimeInterval
-        var lastUpdated: Date
-        var isPractice: Bool?
-    }
 
     struct GameStats {
         let gamesPlayed: Int
@@ -276,8 +265,7 @@ struct StatisticsView: View {
 
         for key in allKeys where key.hasPrefix(metaPrefix) {
             let dateStr = String(key.dropFirst(metaPrefix.count))
-            guard let data = UserDefaults.standard.data(forKey: key),
-                  let meta = try? JSONDecoder().decode(DailyMeta.self, from: data) else { continue }
+            guard let meta = DailyMeta.load(key: key) else { continue }
             entries.append(DayEntry(date: dateStr, meta: meta))
         }
 
@@ -293,7 +281,7 @@ struct StatisticsView: View {
         meta.isPractice != true
     }
 
-    private static func computeStats(for game: GameType) -> GameStats {
+    private static func computeStats(for game: GameType, currentDay: Date) -> GameStats {
         let entries = loadEntries(for: game).filter { countsTowardStats($0.meta) }
         let played = entries.filter { $0.meta.started }.count
         let won = entries.filter { $0.meta.finished }.count
@@ -301,7 +289,7 @@ struct StatisticsView: View {
         let wonDates = Set(entries.filter { $0.meta.finished }.map { $0.date })
 
         var currentStreak = 0
-        var checkDate = PuzzleDay.today
+        var checkDate = currentDay
         while true {
             let ds = PuzzleDay.storageKey(for: checkDate)
             if wonDates.contains(ds) {

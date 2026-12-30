@@ -21,8 +21,12 @@ struct WuzzlerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootCoordinatorView()
-                .preferredColorScheme(appearanceMode.colorScheme)
+            if SecurityPolicy.isUnitTestHost {
+                Color.clear
+            } else {
+                RootCoordinatorView()
+                    .preferredColorScheme(appearanceMode.colorScheme)
+            }
         }
     }
 }

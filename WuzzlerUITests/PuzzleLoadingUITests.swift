@@ -33,7 +33,7 @@ final class PuzzleLoadingUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += [
             "-WuzzlerUITestAuthenticated",
-            "-WuzzlerUITestResetState",
+            "-WuzzlerUITestResetState", "-WuzzlerUITestDay", "2027-01-01",
             // XCTest waits for post-tap idleness and then polls accessibility.
             // Two seconds can expire before the first snapshot on a cold simulator.
             "-WuzzlerUITestPuzzleLoadingMinimumDuration", "8.0",

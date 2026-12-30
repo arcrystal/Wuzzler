@@ -52,8 +52,8 @@ struct HowToPlayView: View {
         case .diagone:
             return [
                 TutorialStep(icon: "square.grid.3x3", title: "Welcome to Diagone", description: "Place diagonal word chips onto a 6x6 board to spell six horizontal words."),
-                TutorialStep(icon: "hand.draw", title: "Drag & Drop", description: "Drag chips from the tray onto the board. Each chip fills a diagonal of matching length."),
-                TutorialStep(icon: "arrow.uturn.backward", title: "Rearrange Freely", description: "Drag a placed chip to a different diagonal, or drag it off the board to remove it."),
+                TutorialStep(icon: "hand.draw", title: "Place a Chip", description: "Drag a chip to a matching diagonal, or tap it to choose an upper or lower position."),
+                TutorialStep(icon: "arrow.uturn.backward", title: "Rearrange Freely", description: "Tap a placed chip to return it. The Chip positions button lets you move chips and read the rows without dragging."),
                 TutorialStep(icon: "character.textbox", title: "Complete the Diagonal", description: "Once all chips are placed, type letters into the highlighted main diagonal to finish the puzzle."),
             ]
         case .rhymeAGrams:

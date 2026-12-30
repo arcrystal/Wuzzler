@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from export_content_manifest import build_manifest
 from validate_puzzles import (
     require_future_coverage,
     validate_diagone,
@@ -28,6 +29,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default=DEFAULT_URL)
     parser.add_argument("--minimum-future-days", type=int, default=30)
+    parser.add_argument("--match-source", action="store_true",
+                        help="Check every published puzzle against the current checkout.")
     args = parser.parse_args()
 
     parsed_url = urllib.parse.urlparse(args.url)
@@ -65,7 +68,7 @@ def main() -> int:
     if not isinstance(manifest, dict):
         errors.append("manifest root must be an object")
         manifest = {}
-    if manifest.get("schemaVersion") != 1:
+    if type(manifest.get("schemaVersion")) is not int or manifest["schemaVersion"] != 1:
         errors.append("schemaVersion must be 1")
 
     for key in ("diagone", "rhymeagrams", "tumblepuns"):
@@ -85,13 +88,19 @@ def main() -> int:
                 path.write_text(json.dumps(manifest.get(key)), encoding="utf-8")
                 keys_by_game[name] = validator(path, errors)
         require_future_coverage(keys_by_game, args.minimum_future_days, errors)
+        if args.match_source:
+            expected = build_manifest()
+            for game in ("diagone", "rhymeagrams", "tumblepuns"):
+                if manifest[game] != expected[game]:
+                    errors.append(f"{game}: published schedule differs from this checkout")
 
     if errors:
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
         return 1
 
-    print(f"Validated {args.url} with {args.minimum_future_days} days of future coverage.")
+    count = sum(len(keys) for keys in keys_by_game.values())
+    print(f"Validated {count} entries at {args.url} with {args.minimum_future_days} days of future coverage.")
     return 0
 
 

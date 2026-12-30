@@ -47,7 +47,7 @@ final class SecurityHardeningTests: XCTestCase {
             schemaVersion: 1,
             diagone: validManifest().diagone,
             rhymeagrams: validManifest().rhymeagrams,
-            tumblepuns: ["06/01/2026": invalidTumblePuns]
+            tumblepuns: ["06/01/2027": invalidTumblePuns]
         )
 
         XCTAssertTrue(
@@ -93,16 +93,16 @@ final class SecurityHardeningTests: XCTestCase {
         PuzzleContentManifest(
             schemaVersion: 1,
             diagone: [
-                "06/01/2026": ["MARKET", "ENERGY", "NATIVE", "FALCON", "ORANGE", "RETELL"]
+                "06/01/2027": ["MARKET", "ENERGY", "NATIVE", "FALCON", "ORANGE", "RETELL"]
             ],
             rhymeagrams: [
-                "06/01/2026": RhymeAGramsPuzzleLibrary.PuzzleData(
+                "06/01/2027": RhymeAGramsPuzzleLibrary.PuzzleData(
                     letters: ["B", "EEE", "EHIII", "IKKKKLP"],
                     solutions: ["BIKE", "HIKE", "LIKE", "PIKE"]
                 )
             ],
             tumblepuns: [
-                "06/01/2026": TumblePunsPuzzleLibrary.PuzzleData(
+                "06/01/2027": TumblePunsPuzzleLibrary.PuzzleData(
                     words: validTumbleWords(),
                     definition: "A sundial",
                     answerPattern: "___-_____",

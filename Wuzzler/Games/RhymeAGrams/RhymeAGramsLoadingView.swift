@@ -30,7 +30,7 @@ struct RhymeAGramsLoadingView: View {
     }
 
     var body: some View {
-        VStack(spacing: 28) {
+        VStack(spacing: 20) {
             HStack {
                 Button(action: onBack) {
                     Label("Back", systemImage: "chevron.backward")
@@ -41,7 +41,7 @@ struct RhymeAGramsLoadingView: View {
             }
             .padding(.horizontal, 20)
 
-            Spacer(minLength: 80)
+            Spacer(minLength: 12)
 
             RhymeAGramsIconView(size: 80)
 
@@ -71,7 +71,8 @@ struct RhymeAGramsLoadingView: View {
             }
             .padding(.bottom, 24)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .scrollIfNeeded()
+        .accessibilityHidden(showTutorial)
         .background(Color(UIColor.systemGray6))
         .navigationBarTitleDisplayMode(.inline)
         .overlay {

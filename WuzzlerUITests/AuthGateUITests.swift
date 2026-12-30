@@ -57,14 +57,14 @@ final class AuthGateUITests: XCTestCase {
 
     private func authenticatedApp() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-WuzzlerUITestAuthenticated", "-WuzzlerUITestResetState"]
+        app.launchArguments += ["-WuzzlerUITestAuthenticated", "-WuzzlerUITestResetState", "-WuzzlerUITestDay", "2027-01-01"]
         app.launch()
         return app
     }
 
     private func guestApp() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-WuzzlerUITestGuest", "-WuzzlerUITestResetState"]
+        app.launchArguments += ["-WuzzlerUITestGuest", "-WuzzlerUITestResetState", "-WuzzlerUITestDay", "2027-01-01"]
         app.launch()
         return app
     }

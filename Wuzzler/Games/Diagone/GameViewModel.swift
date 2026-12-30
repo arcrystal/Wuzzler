@@ -22,24 +22,18 @@ final class GameViewModel: GameFlowViewModel {
     private var engineStateCancellable: AnyCancellable?
     private var winWaveTask: Task<Void, Never>?
 
-    init(puzzleDate: Date = Date(), countsTowardStats: Bool? = nil) {
+    init(puzzleDate: Date = PuzzleDay.today, countsTowardStats: Bool? = nil,
+         currentDay: @escaping () -> Date = { PuzzleDay.today }) {
         let engine = GameEngine(puzzleDate: puzzleDate)
         self.engine = engine
-        super.init(storageKeyPrefix: "diagone", gameType: .diagone, puzzleDate: puzzleDate, countsTowardStats: countsTowardStats)
+        super.init(storageKeyPrefix: "diagone", gameType: .diagone, puzzleDate: puzzleDate,
+                   countsTowardStats: countsTowardStats, currentDay: currentDay)
         engineStateCancellable = engine.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
 
-        // Only restore board state if meta indicates we started this puzzle.
-        if started, let restored = Self.loadSavedBoardState(for: engine.configuration, storageKey: storageKey) {
-            engine.restore(restored)
-            let allPlaced = engine.state.targets.allSatisfy { $0.pieceId != nil }
-            self.showMainInput = allPlaced
-            self.mainInput = engine.state.mainDiagonal.value
-        } else {
-            engine.reset()
-            self.showMainInput = false
-            self.mainInput = Array(repeating: "", count: 6)
+        if started, let data = loadSavedState() {
+            _ = restoreGameState(from: data)
         }
     }
 
@@ -59,13 +53,12 @@ final class GameViewModel: GameFlowViewModel {
         showMainInput = false
         mainInput = Array(repeating: "", count: 6)
         fadingPanePieceIds = []
-        draggingPieceId = nil
-        dragHoverTargetId = nil
+        endDragging()
         engine.reset()
     }
 
     override func onPause() {
-        // Diagone pause just needs timer stopped (handled by base) and state saved
+        endDragging()
     }
 
     override func checkGameSolved() -> Bool {
@@ -80,8 +73,11 @@ final class GameViewModel: GameFlowViewModel {
     }
 
     override func restoreGameState(from data: Data) -> Bool {
-        guard let state = try? JSONDecoder().decode(GameState.self, from: data) else { return false }
-        engine.restore(state)
+        guard let state = try? JSONDecoder().decode(GameState.self, from: data),
+              engine.restore(state) else { return false }
+        fadingPanePieceIds = Set(state.targets.compactMap(\.pieceId))
+        showMainInput = !finished && state.targets.allSatisfy { $0.pieceId != nil }
+        mainInput = state.mainDiagonal.value
         return true
     }
 
@@ -92,73 +88,34 @@ final class GameViewModel: GameFlowViewModel {
 
     override func runWinSequence() {
         winWaveTask?.cancel()
+        if UIAccessibility.isReduceMotionEnabled {
+            Haptics.notify(.success)
+            return
+        }
 
         winWaveTask = Task(priority: .userInitiated) { @MainActor in
             self.winWaveTrigger &+= 1
 
             let clock = ContinuousClock()
             try? await clock.sleep(for: .milliseconds(Int(self.hapticDelay * 1000)))
-
+            guard !Task.isCancelled else { return }
             Haptics.notify(.success)
         }
     }
 
-    /// Diagone uses a custom submit flow via maybeHandleCompletionState
-    /// instead of the base submitAnswer(), because win effects include
-    /// keyboard dismissal, showMainInput hiding, etc.
-    private func triggerWinEffects() {
-        // Set minimal state and start the animation immediately —
-        // identical to the "View This Puzzle" replay path.
-        finished = true
-        finishTime = elapsedTime
-        stopTimer()
-        showMainInput = false
-        runWinSequence()
-
-        // Defer expensive work (keyboard, persistence) so it doesn't
-        // block the first frames of the win animation.
-        DispatchQueue.main.async { [self] in
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
-                                            to: nil, from: nil, for: nil)
-            saveDailyMeta(started: true, finished: true, elapsedTime: elapsedTime, finishTime: finishTime)
-            saveState()
-        }
-    }
-
-    private func triggerDiagoneIncorrectFeedback() {
-        triggerIncorrectFeedback()
+    override func onIncorrectAttempt() {
         clearMainDiagonal(hideInput: false)
     }
 
-    /// Call after any state change that might complete the puzzle.
     private func maybeHandleCompletionState() {
-        let allPlaced = engine.state.targets.allSatisfy { $0.pieceId != nil }
-        let mainFilled = engine.state.mainDiagonal.value.allSatisfy { !$0.isEmpty }
-        guard allPlaced && mainFilled else { return }
-        if engine.state.solved {
-            triggerWinEffects()
-        } else {
-            triggerDiagoneIncorrectFeedback()
-        }
+        guard engine.state.targets.allSatisfy({ $0.pieceId != nil }),
+              engine.state.mainDiagonal.value.allSatisfy({ !$0.isEmpty }) else { return }
+        submitAnswer()
+        if finished { showMainInput = false }
     }
 
     deinit {
         winWaveTask?.cancel()
-    }
-
-    // MARK: - Board Persistence
-
-    private static func loadSavedBoardState(for configuration: PuzzleConfiguration, storageKey: String) -> GameState? {
-        guard let data = UserDefaults.standard.data(forKey: storageKey) else { return nil }
-        do {
-            let state = try JSONDecoder().decode(GameState.self, from: data)
-            if state.targets.count == configuration.diagonals.count - 1 && state.pieces.count == configuration.pieceLetters.count {
-                return state
-            }
-        } catch {
-            return nil
-        }
-        return nil
     }
 
     // MARK: - Main Diagonal
@@ -187,9 +144,8 @@ final class GameViewModel: GameFlowViewModel {
             }
         }
         engine.setMainDiagonal(letters)
-        saveState()
-        saveDailyMeta(elapsedTime: elapsedTime)
         maybeHandleCompletionState()
+        if !finished { saveState() }
     }
 
     // MARK: - Piece Placement
@@ -205,8 +161,11 @@ final class GameViewModel: GameFlowViewModel {
     @discardableResult
     func handleDrop(pieceId: String, onto targetId: String) -> Bool {
         guard !finished else { return false }
+        let original = engine.state.pieces.first(where: { $0.id == pieceId })?.placedOn
+        if original == targetId { return true }
         let (success, replacedId) = engine.placeOrReplace(pieceId: pieceId, on: targetId)
         if success {
+            if original != nil { clearMainDiagonal(persist: false) }
             fadingPanePieceIds.insert(pieceId)
             if let rid = replacedId { fadingPanePieceIds.remove(rid) }
             if engine.state.targets.allSatisfy({ $0.pieceId != nil }) {
@@ -250,13 +209,16 @@ final class GameViewModel: GameFlowViewModel {
     @MainActor
     func beginDragging(pieceId: String) {
         guard !finished else { return }
+        endDragging()
         draggingPieceId = pieceId
-        dragHoverTargetId = nil
     }
 
     func endDragging() {
         draggingPieceId = nil
         dragHoverTargetId = nil
+        dragSourceTargetId = nil
+        dragGlobalLocation = nil
+        boardDragAnchorFraction = CGPoint(x: 0.5, y: 0.5)
     }
 
     @MainActor
@@ -318,51 +280,12 @@ final class GameViewModel: GameFlowViewModel {
 
     @MainActor
     func finishDrag() {
-        guard !finished else { return }
-        let sourceTarget = dragSourceTargetId
-        let releaseLocation = dragGlobalLocation
-        defer {
-            draggingPieceId = nil
-            dragHoverTargetId = nil
-            dragSourceTargetId = nil
-            dragGlobalLocation = nil
-            boardDragAnchorFraction = CGPoint(x: 0.5, y: 0.5)
-        }
-        guard let pid = draggingPieceId else { return }
-
-        if let tid = dragHoverTargetId {
-            let (success, replacedId) = engine.placeOrReplace(pieceId: pid, on: tid)
-            if success {
-                fadingPanePieceIds.insert(pid)
-                if let rid = replacedId { fadingPanePieceIds.remove(rid) }
-                if engine.state.targets.allSatisfy({ $0.pieceId != nil }) {
-                    withAnimation { showMainInput = true }
-                }
-                saveState()
-                maybeHandleCompletionState()
-                return
-            }
-        }
-
-        if let src = sourceTarget {
-            if isDropInChipTray(releaseLocation) {
-                fadingPanePieceIds.remove(pid)
-                clearMainDiagonal(persist: false)
-                debouncedSave()
-                Haptics.impactAfterUIUpdate(.soft)
-                return
-            }
-
-            let (ok, _) = engine.placeOrReplace(pieceId: pid, on: src)
-            if ok {
-                fadingPanePieceIds.insert(pid)
-                if engine.state.targets.allSatisfy({ $0.pieceId != nil }) {
-                    withAnimation { showMainInput = true }
-                }
-                saveState()
-            } else {
-                fadingPanePieceIds.remove(pid)
-            }
+        defer { endDragging() }
+        guard !finished, let pieceID = draggingPieceId else { return }
+        if let targetID = dragHoverTargetId {
+            handleDrop(pieceId: pieceID, onto: targetID)
+        } else if let source = dragSourceTargetId, isDropInChipTray(dragGlobalLocation) {
+            handleTap(on: source)
         }
     }
 
@@ -390,10 +313,8 @@ final class GameViewModel: GameFlowViewModel {
             )
         }
 
-        _ = engine.removePiece(from: targetId)
-        fadingPanePieceIds.insert(pieceId)
-        clearMainDiagonal(persist: false)
-        debouncedSave()
+        // The board only hides the source visually. Commit the move on
+        // drop so cancellation, pause and background saves are lossless.
     }
 
     private func isDropInChipTray(_ point: CGPoint?) -> Bool {
@@ -404,6 +325,14 @@ final class GameViewModel: GameFlowViewModel {
     func isPaneChipInactive(_ pieceId: String) -> Bool {
         let placed = engine.state.pieces.first(where: { $0.id == pieceId })?.placedOn != nil
         return placed || fadingPanePieceIds.contains(pieceId)
+    }
+
+    func spokenRow(_ index: Int) -> String {
+        let letters = engine.state.board[index].enumerated().map { column, value in
+            if !value.isEmpty { return value }
+            return column == index ? "diagonal blank" : "blank"
+        }
+        return "Row \(index + 1), " + letters.joined(separator: ", ")
     }
 
     // MARK: - Taps
@@ -444,18 +373,5 @@ final class GameViewModel: GameFlowViewModel {
             mainInput[idx] = ""
             commitMainInput()
         }
-    }
-
-    // MARK: - Overridden elapsedTimeString (Diagone shows finishTime when finished)
-
-    override var elapsedTimeString: String {
-        if finished {
-            let minutes = Int(finishTime) / 60
-            let seconds = Int(finishTime) % 60
-            return String(format: "%02d:%02d", minutes, seconds)
-        }
-        let minutes = Int(elapsedTime) / 60
-        let seconds = Int(elapsedTime) % 60
-        return String(format: "%02d:%02d", minutes, seconds)
     }
 }

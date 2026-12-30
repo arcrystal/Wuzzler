@@ -5,7 +5,7 @@ final class GUIRefreshUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += [
             "-WuzzlerUITestAuthenticated",
-            "-WuzzlerUITestResetState",
+            "-WuzzlerUITestResetState", "-WuzzlerUITestDay", "2027-01-01",
             "-tutorial_seen_diagone", "YES"
         ]
         app.launch()
@@ -16,7 +16,7 @@ final class GUIRefreshUITests: XCTestCase {
         for game in ["diagone", "rhymeAGrams", "tumblePuns"] {
             let card = element("play-game-card-\(game)", in: app)
             XCTAssertTrue(card.exists)
-            XCTAssertTrue(card.label.contains("Play") || card.label.contains("Coming Soon"))
+            XCTAssertTrue(card.label.contains("Play"))
         }
 
         element("play-archive-button", in: app).tap()
@@ -26,7 +26,7 @@ final class GUIRefreshUITests: XCTestCase {
         XCTAssertTrue(element("archive-game-tumblePuns", in: app).exists)
 
         // The archive includes today, even on launch day when no past puzzle exists.
-        let today = Self.utcDayKey(daysFromToday: 0)
+        let today = "2027-01-01"
         let archivedDate = element("archive-date-\(today)", in: app)
         XCTAssertTrue(archivedDate.waitForExistence(timeout: 2))
         XCTAssertTrue(archivedDate.isEnabled)
@@ -43,7 +43,7 @@ final class GUIRefreshUITests: XCTestCase {
 
     func testFriendsControlsRemainTextBasedAndSelectable() {
         let app = XCUIApplication()
-        app.launchArguments += ["-WuzzlerUITestAuthenticated", "-WuzzlerUITestResetState"]
+        app.launchArguments += ["-WuzzlerUITestAuthenticated", "-WuzzlerUITestResetState", "-WuzzlerUITestDay", "2027-01-01"]
         app.launch()
 
         let friendsTab = element("main-tab-friends", in: app)
@@ -63,19 +63,5 @@ final class GUIRefreshUITests: XCTestCase {
 
     private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)[identifier]
-    }
-
-    private static func utcDayKey(daysFromToday: Int) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = Locale(identifier: "en_US_POSIX")
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let today = calendar.startOfDay(for: Date())
-        let date = calendar.date(byAdding: .day, value: daysFromToday, to: today)!
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
     }
 }

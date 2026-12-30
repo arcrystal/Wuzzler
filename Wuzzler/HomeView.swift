@@ -17,7 +17,7 @@ struct HomeView: View {
                     ForEach(GameType.allCases) { game in
                         PlayGameCard(
                             gameType: game,
-                            date: PuzzleDay.today,
+                            date: max(PuzzleDay.firstDay, PuzzleDay.today),
                             status: statuses[game] ?? .play,
                             isAvailable: availability[game] ?? false,
                             onTap: { onGameSelected(.daily(game)) }
@@ -76,7 +76,7 @@ struct HomeView: View {
             VStack(spacing: 4) {
                 Text("\(StreakManager.greeting).")
                     .font(.system(.title2, design: .serif, weight: .bold))
-                Text("Pick a game and play.")
+                Text(playMessage)
                     .font(.system(.title3, design: .serif))
                     .foregroundStyle(.secondary)
             }
@@ -84,6 +84,12 @@ struct HomeView: View {
             .accessibilityElement(children: .combine)
         }
         .padding(.bottom, 8)
+    }
+
+    private var playMessage: String {
+        if PuzzleDay.today < PuzzleDay.firstDay { return "The first puzzles open January 1, 2027 at midnight UTC." }
+        if availability.values.contains(true) { return "Pick a game and play." }
+        return "Today’s games are unavailable. Try a past puzzle in Archive."
     }
 
     private func refresh() {
@@ -96,6 +102,7 @@ struct HomeView: View {
         })
 
         let progress = StreakManager.todayProgress()
+        if !progress.allComplete { showDailySweep = false }
         if progress.allComplete && lastDailySweepCelebrated != Self.todayKey {
             lastDailySweepCelebrated = Self.todayKey
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -105,7 +112,7 @@ struct HomeView: View {
     }
 
     private static var todayKey: String {
-        PuzzleDay.storageKey(for: Date())
+        PuzzleDay.storageKey(for: PuzzleDay.today)
     }
 }
 
@@ -134,7 +141,7 @@ private enum PlayCardStatus: Equatable {
         switch self {
         case .play: return "Play"
         case .inProgress: return "In Progress"
-        case .completed(let time): return "Completed · \(Self.format(time))"
+        case .completed(let time): return "Completed · \(SolveTime.formatted(time))"
         case .comingSoon: return "Coming Soon"
         }
     }
@@ -146,11 +153,6 @@ private enum PlayCardStatus: Equatable {
         case .completed: return "checkmark"
         case .comingSoon: return "lock.fill"
         }
-    }
-
-    private static func format(_ time: TimeInterval) -> String {
-        let total = max(0, Int(time.rounded()))
-        return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
 

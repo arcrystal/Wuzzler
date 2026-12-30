@@ -5,11 +5,31 @@ final class DiagoneLayoutUITests: XCTestCase {
         let app = XCUIApplication()
         openDiagone(in: app)
 
+        let tray = app.otherElements["diagone-chip-tray"].frame.insetBy(dx: -1, dy: -1)
+        for index in 1...10 {
+            let chip = app.descendants(matching: .any)["diagone-chip-p\(index)"]
+            XCTAssertTrue(chip.isHittable)
+            XCTAssertTrue(tray.contains(chip.frame), "Chip \(index) at \(chip.frame) outside \(tray)")
+        }
+
         let screenshot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = "diagone-chip-layout-\(UIDevice.current.name)"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    func testDraggingChipToBoardAndBack() {
+        let app = XCUIApplication()
+        openDiagone(in: app)
+        let board = app.otherElements["diagone-board"]
+        let chip = app.descendants(matching: .any)["diagone-chip-p1"]
+        let target = board.coordinate(withNormalizedOffset: CGVector(dx: 5.5 / 6, dy: 0.5 / 6))
+        let origin = chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        origin.press(forDuration: 0.25, thenDragTo: target)
+        XCTAssertTrue(chip.waitForValue("placed", timeout: 4))
+        target.press(forDuration: 0.25, thenDragTo: origin)
+        XCTAssertTrue(chip.waitForValue("available", timeout: 4))
     }
 
     func testTappingPlacedDiagoneChipReturnsItToTray() {
@@ -30,7 +50,7 @@ final class DiagoneLayoutUITests: XCTestCase {
 
     private func openDiagone(in app: XCUIApplication, launchArguments: [String] = []) {
         app.launchArguments += [
-            "-WuzzlerUITestResetState",
+            "-WuzzlerUITestResetState", "-WuzzlerUITestDay", "2027-01-01",
             "-WuzzlerUITestAuthenticated",
             "-tutorial_seen_diagone", "YES",
         ]

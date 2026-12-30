@@ -1,4 +1,4 @@
-name: Publish Wuzzler beta site
+name: Publish Wuzzler Daily
 
 on:
   push:
@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Validate and build site
         run: |
+          python3 -m unittest discover -s Scripts/tests
           Scripts/validate_puzzles.py --minimum-future-days 30
           mkdir -p _site
           cp Docs/.nojekyll Docs/index.html _site/

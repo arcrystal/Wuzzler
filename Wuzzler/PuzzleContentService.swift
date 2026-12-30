@@ -20,8 +20,8 @@ final class PuzzleContentService {
     private let session: URLSession
     private let cacheFileURL: URL
     private let lock = NSLock()
-    private var cachedManifest: PuzzleContentManifest?
-    private var bundledManifest: PuzzleContentManifest?
+    private let bundledManifest: PuzzleContentManifest?
+    private var currentManifest: PuzzleContentManifest?
     private var lastFailure: String?
     private let logger = Logger(subsystem: "CotterCrystal.Wuzzler", category: "PuzzleContent")
 
@@ -36,21 +36,22 @@ final class PuzzleContentService {
         self.session = session
         self.cacheFileURL = cacheURL ?? Self.defaultCacheURL
         self.bundledManifest = Self.loadBundledManifest()
+        self.currentManifest = bundledManifest
 
-        // Reset-mode UI tests exercise this build's bundled schedule, independent
-        // of a previous run's cache or the currently published content.
-        guard !SecurityPolicy.shouldResetUITestState,
+        // Tests can relaunch with saved progress and a different simulated day.
+        // Keep those launches on the bundle regardless of the live schedule.
+        guard !SecurityPolicy.usesUITestSchedule,
               let manifest = Self.loadManifest(from: cacheFileURL) else { return }
         let failures = Self.validationFailures(in: manifest)
         if failures.isEmpty {
-            cachedManifest = manifest
+            currentManifest = Self.mergedManifest(bundled: bundledManifest, cached: manifest)
         } else {
             lastFailure = "Cached puzzle content rejected: \(failures.joined(separator: " "))"
         }
     }
 
     func refresh() async {
-        guard !SecurityPolicy.shouldResetUITestState else { return }
+        guard !SecurityPolicy.usesUITestSchedule else { return }
         guard SecurityPolicy.isApprovedRemoteContentURL(Self.remoteURL) else {
             recordValidationFailure("Remote puzzle content URL is not approved.")
             return
@@ -97,7 +98,7 @@ final class PuzzleContentService {
 
     func manifest() -> PuzzleContentManifest? {
         lock.lock()
-        let manifest = Self.mergedManifest(bundled: bundledManifest, cached: cachedManifest)
+        let manifest = currentManifest
         lock.unlock()
         return manifest
     }
@@ -128,6 +129,7 @@ final class PuzzleContentService {
     }
 
     func logMissingTodayPuzzles() {
+        guard PuzzleDay.today >= PuzzleDay.firstDay else { return }
         let missing = GameType.allCases.filter { !hasPuzzle(for: $0, on: PuzzleDay.today) }
         guard !missing.isEmpty else { return }
         let names = missing.map(\.displayName).joined(separator: ", ")
@@ -151,7 +153,7 @@ final class PuzzleContentService {
             failures.append("Puzzle manifest schemaVersion must be 1.")
         }
         for (date, words) in manifest.diagone {
-            if PuzzleDay.date(fromPuzzleKey: date) == nil {
+            if !Self.isScheduledDay(date) {
                 failures.append("Diagone has invalid date key \(date).")
             }
             if words.count != 6 {
@@ -164,10 +166,11 @@ final class PuzzleContentService {
             }
         }
         for (date, puzzle) in manifest.rhymeagrams {
-            if PuzzleDay.date(fromPuzzleKey: date) == nil {
+            if !Self.isScheduledDay(date) {
                 failures.append("RhymeAGram has invalid date key \(date).")
             }
-            if puzzle.letters.map(\.count) != [1, 3, 5, 7] || puzzle.solutions.count != 4 {
+            if puzzle.letters.map(\.count) != [1, 3, 5, 7] || puzzle.solutions.count != 4 ||
+                Set(puzzle.solutions.map { $0.uppercased() }).count != 4 {
                 failures.append("RhymeAGram \(date) has invalid letters or solutions.")
             }
             if puzzle.letters.contains(where: { !Self.isLettersOnly($0) }) {
@@ -181,7 +184,7 @@ final class PuzzleContentService {
             }
         }
         for (date, puzzle) in manifest.tumblepuns {
-            if PuzzleDay.date(fromPuzzleKey: date) == nil {
+            if !Self.isScheduledDay(date) {
                 failures.append("TumblePun has invalid date key \(date).")
             }
             if puzzle.words.count != 4 || !Self.isAnswerText(puzzle.answer) || !Self.isDisplayText(puzzle.definition, maxLength: 180) {
@@ -201,7 +204,7 @@ final class PuzzleContentService {
                         failures.append("TumblePun \(date) word \(index + 1) scrambled letters do not match the solution.")
                     }
                 }
-                if word.shadedIndices.isEmpty {
+                if word.shadedIndices.isEmpty || Set(word.shadedIndices).count != word.shadedIndices.count {
                     failures.append("TumblePun \(date) word \(index + 1) needs shaded indices.")
                     continue
                 }
@@ -251,7 +254,7 @@ final class PuzzleContentService {
 
     private func updateCachedManifest(_ manifest: PuzzleContentManifest) {
         lock.lock()
-        cachedManifest = manifest
+        currentManifest = Self.mergedManifest(bundled: bundledManifest, cached: manifest)
         lastFailure = nil
         lock.unlock()
     }
@@ -263,7 +266,7 @@ final class PuzzleContentService {
     }
 
     private static func loadBundledManifest() -> PuzzleContentManifest? {
-        if let manifest = loadCombinedBundledManifest() {
+        if let manifest = loadCombinedBundledManifest(), validationFailures(in: manifest).isEmpty {
             return manifest
         }
         guard let diagone = loadBundledDiagoneMap(),
@@ -318,11 +321,13 @@ final class PuzzleContentService {
     private static func mergedManifest(bundled: PuzzleContentManifest?, cached: PuzzleContentManifest?) -> PuzzleContentManifest? {
         switch (bundled, cached) {
         case let (bundled?, cached?):
+            // Published dates are immutable. A pre-launch cache must never
+            // replace the puzzles that shipped with this version.
             return PuzzleContentManifest(
                 schemaVersion: 1,
-                diagone: bundled.diagone.merging(cached.diagone) { _, cached in cached },
-                rhymeagrams: bundled.rhymeagrams.merging(cached.rhymeagrams) { _, cached in cached },
-                tumblepuns: bundled.tumblepuns.merging(cached.tumblepuns) { _, cached in cached }
+                diagone: bundled.diagone.merging(cached.diagone) { shipped, _ in shipped },
+                rhymeagrams: bundled.rhymeagrams.merging(cached.rhymeagrams) { shipped, _ in shipped },
+                tumblepuns: bundled.tumblepuns.merging(cached.tumblepuns) { shipped, _ in shipped }
             )
         case let (bundled?, nil):
             return bundled
@@ -337,8 +342,13 @@ final class PuzzleContentService {
         let map: [String: [String]]
     }
 
-    private static func isLettersOnly(_ value: String) -> Bool {
-        !value.isEmpty && value.range(of: "^[A-Za-z]+$", options: .regularExpression) != nil
+    private static func isScheduledDay(_ key: String) -> Bool {
+        guard let date = PuzzleDay.date(fromPuzzleKey: key) else { return false }
+        return date >= PuzzleDay.firstDay
+    }
+
+    static func isLettersOnly(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.allSatisfy { (65...90).contains($0) || (97...122).contains($0) }
     }
 
     private static func letterCounts(_ value: String) -> [Character: Int] {
@@ -349,7 +359,7 @@ final class PuzzleContentService {
 
     private static func isDisplayText(_ value: String, maxLength: Int) -> Bool {
         !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            value.count <= maxLength &&
+            value.unicodeScalars.count <= maxLength &&
             hasNoControlCharacters(value)
     }
 

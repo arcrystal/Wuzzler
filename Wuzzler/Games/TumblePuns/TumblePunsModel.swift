@@ -11,6 +11,26 @@ public struct TumbleWord: Codable {
         self.solution = solution.uppercased()
         self.shadedIndices = shadedIndices
     }
+
+    // An alternative must both unscramble the word and supply the same
+    // letters to the final clue. The shaded positions vary between puzzles.
+    private static let alternateWords: Set<String> = [
+        "BOORT", "GLAVER", "ROTER", "SETON", "STENO", "MELON"
+    ]
+
+    func accepts(_ answer: String) -> Bool {
+        if answer == solution { return true }
+        guard Self.alternateWords.contains(answer), answer.sorted() == solution.sorted() else { return false }
+        return shadedLetters(in: answer).sorted() == shadedLetters(in: solution).sorted()
+    }
+
+    func shadedLetters(in answer: String) -> String {
+        let letters = Array(answer)
+        return String(shadedIndices.compactMap { position in
+            guard position > 0, position <= letters.count else { return nil }
+            return letters[position - 1]
+        })
+    }
 }
 
 /// Represents a TumblePuns puzzle
@@ -54,9 +74,8 @@ struct TumblePunsState: Codable {
     }
 
     mutating func appendLetterToFinal(_ letter: String) {
-        if finalAnswer.count < 30 {
-            finalAnswer += letter.uppercased()
-        }
+        // The engine caps entry at the validated puzzle's number of blanks.
+        finalAnswer += letter.uppercased()
     }
 
     mutating func deleteLetter(from index: Int) {
@@ -129,12 +148,9 @@ class TumblePunsEngine {
 
     /// Check if all four words are correctly solved
     var areWordsSolved: Bool {
-        for (index, word) in puzzle.words.enumerated() {
-            if state.wordAnswers[index] != word.solution {
-                return false
-            }
+        puzzle.words.enumerated().allSatisfy { index, word in
+            word.accepts(state.wordAnswers[index])
         }
-        return true
     }
 
     /// Check if the puzzle is completely solved (words + final answer)
@@ -150,7 +166,7 @@ class TumblePunsEngine {
     var correctWordIndices: Set<Int> {
         var correct = Set<Int>()
         for (index, word) in puzzle.words.enumerated() {
-            if state.wordAnswers[index] == word.solution {
+            if word.accepts(state.wordAnswers[index]) {
                 correct.insert(index)
             }
         }
@@ -161,13 +177,9 @@ class TumblePunsEngine {
     var shadedLetters: String {
         var letters = ""
         for (index, word) in puzzle.words.enumerated() {
-            if state.wordAnswers[index] == word.solution {
-                for shadedIndex in word.shadedIndices {
-                    if shadedIndex > 0 && shadedIndex <= word.solution.count {
-                        let idx = word.solution.index(word.solution.startIndex, offsetBy: shadedIndex - 1)
-                        letters.append(word.solution[idx])
-                    }
-                }
+            let answer = state.wordAnswers[index]
+            if word.accepts(answer) {
+                letters += word.shadedLetters(in: answer)
             }
         }
         return letters

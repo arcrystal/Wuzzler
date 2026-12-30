@@ -49,7 +49,7 @@ final class RhymeAGramsKeyboardTests: XCTestCase {
     }
 
     private func makeStartedViewModel() throws -> RhymeAGramsViewModel {
-        let date = try XCTUnwrap(PuzzleDay.date(fromStorageKey: "2026-06-01"))
+        let date = try XCTUnwrap(PuzzleDay.date(fromStorageKey: "2027-01-01"))
         let viewModel = RhymeAGramsViewModel(puzzleDate: date, countsTowardStats: false)
         viewModel.startGame()
         return viewModel

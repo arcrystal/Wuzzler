@@ -19,7 +19,7 @@ final class PuzzleContentValidationTests: XCTestCase {
             schemaVersion: manifest.schemaVersion,
             diagone: manifest.diagone,
             rhymeagrams: [
-                "06/01/2026": .init(
+                "06/01/2027": .init(
                     letters: ["G", "AFN", "SAAEE", "EEAMMMZ"],
                     solutions: ["GAME", "FAME", "NAME", "SAME"]
                 )
@@ -39,7 +39,7 @@ final class PuzzleContentValidationTests: XCTestCase {
             diagone: manifest.diagone,
             rhymeagrams: manifest.rhymeagrams,
             tumblepuns: [
-                "06/01/2026": .init(
+                "06/01/2027": .init(
                     words: [
                         .init(scrambled: "ONEST", solution: "STONE", shadedIndices: [1]),
                         .init(scrambled: "NOMEL", solution: "LEMON", shadedIndices: [2]),
@@ -60,16 +60,59 @@ final class PuzzleContentValidationTests: XCTestCase {
 
     func testServiceUsesBundledManifestWhenRemoteCacheIsEmpty() throws {
         let service = PuzzleContentService(cacheURL: temporaryCacheURL())
-        let launchDate = try XCTUnwrap(PuzzleDay.date(fromStorageKey: "2026-09-20"))
+        let launchDate = try XCTUnwrap(PuzzleDay.date(fromStorageKey: "2027-01-01"))
 
         for game in GameType.allCases {
             XCTAssertTrue(service.hasPuzzle(for: game, on: launchDate), "\(game.displayName) is missing bundled launch-date content")
         }
     }
 
-    func testPartialCachedManifestMergesOverBundledContent() throws {
+    func testPreviousScheduleAndConflictingCacheCannotReplaceLaunchBoard() throws {
+        let url = temporaryCacheURL()
+        let launch = "01/01/2027"
+        let expected = try XCTUnwrap(PuzzleContentService(cacheURL: url).manifest()?.diagone[launch])
+        try cachedManifest(diagoneKey: "12/31/2026").write(to: url)
+        let previous = PuzzleContentService(cacheURL: url)
+        XCTAssertNil(previous.manifest()?.diagone["12/31/2026"])
+        XCTAssertNotNil(previous.lastValidationFailure())
+        try cachedManifest(diagoneKey: launch).write(to: url)
+        XCTAssertEqual(PuzzleContentService(cacheURL: url).manifest()?.diagone[launch], expected)
+    }
+
+    func testSameContentFixturesAsPublisher() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ContentFixtures", withExtension: "json"))
+        let cases = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
+        for fixture in cases {
+            let date = fixture["date"] as? String ?? "01/01/2027"
+            var puzzle: [String: Any] = [
+                "words": [
+                    ["solution": "STONE", "shadedIndices": [2, 4]],
+                    ["solution": "LEMON", "shadedIndices": [2]],
+                    ["solution": "PINCH", "shadedIndices": [2]],
+                    ["solution": "SNAIL", "shadedIndices": [1, 2]]
+                ],
+                "answer": fixture["answer"] ?? "TENNIS"
+            ]
+            puzzle["definition"] = fixture["definition"]
+            if let length = fixture["length"] as? Int {
+                puzzle["definition"] = String(repeating: "A", count: length)
+            }
+            var json: [String: Any] = ["schemaVersion": 1, "diagone": [:], "rhymeagrams": [:], "tumblepuns": [:]]
+            if let rhyme = fixture["rhyme"] {
+                json["rhymeagrams"] = [date: rhyme]
+            } else {
+                json["tumblepuns"] = [date: puzzle]
+            }
+            let data = try JSONSerialization.data(withJSONObject: json)
+            let manifest = try? JSONDecoder().decode(PuzzleContentManifest.self, from: data)
+            let valid = manifest.map { PuzzleContentService.shared.validationFailures(for: $0).isEmpty } ?? false
+            XCTAssertEqual(valid, try XCTUnwrap(fixture["valid"] as? Bool), fixture["name"] as? String ?? "")
+        }
+    }
+
+    func testPartialCachedManifestExtendsBundledContent() throws {
         let cacheURL = temporaryCacheURL()
-        let remoteOnlyKey = "12/31/2026"
+        let remoteOnlyKey = "12/31/2028"
         let cachedManifest = """
         {
           "schemaVersion": 1,
@@ -86,14 +129,14 @@ final class PuzzleContentValidationTests: XCTestCase {
         let manifest = try XCTUnwrap(service.manifest())
 
         XCTAssertNotNil(manifest.diagone[remoteOnlyKey])
-        XCTAssertNotNil(manifest.diagone["09/20/2026"])
-        XCTAssertNotNil(manifest.rhymeagrams["09/20/2026"])
-        XCTAssertNotNil(manifest.tumblepuns["09/20/2026"])
+        XCTAssertNotNil(manifest.diagone["01/01/2027"])
+        XCTAssertNotNil(manifest.rhymeagrams["01/01/2027"])
+        XCTAssertNotNil(manifest.tumblepuns["01/01/2027"])
     }
 
     func testValidRemoteManifestIsCachedAndMerged() async throws {
         let cacheURL = temporaryCacheURL()
-        let remoteOnlyKey = "12/31/2026"
+        let remoteOnlyKey = "12/31/2028"
         let payload = """
         {
           "schemaVersion": 1,
@@ -128,7 +171,7 @@ final class PuzzleContentValidationTests: XCTestCase {
 
         for scenario in Scenario.allCases {
             let cacheURL = temporaryCacheURL()
-            let cachedKey = "12/30/2026"
+            let cachedKey = "12/30/2028"
             try cachedManifest(diagoneKey: cachedKey).write(to: cacheURL, options: .atomic)
 
             StubURLProtocol.handler = { request in
@@ -192,16 +235,16 @@ final class PuzzleContentValidationTests: XCTestCase {
         PuzzleContentManifest(
             schemaVersion: 1,
             diagone: [
-                "06/01/2026": ["PLANET", "GARDEN", "SILVER", "BRIDGE", "CANDLE", "POCKET"]
+                "06/01/2027": ["PLANET", "GARDEN", "SILVER", "BRIDGE", "CANDLE", "POCKET"]
             ],
             rhymeagrams: [
-                "06/01/2026": .init(
+                "06/01/2027": .init(
                     letters: ["G", "AFN", "SAAEE", "EEAMMMM"],
                     solutions: ["GAME", "FAME", "NAME", "SAME"]
                 )
             ],
             tumblepuns: [
-                "06/01/2026": .init(
+                "06/01/2027": .init(
                     words: [
                         .init(scrambled: "ONEST", solution: "STONE", shadedIndices: [2, 4]),
                         .init(scrambled: "NOMEL", solution: "LEMON", shadedIndices: [2]),

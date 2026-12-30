@@ -8,16 +8,15 @@ private struct BoardFrameKey: PreferenceKey {
 }
 
 /// Renders the 6×6 game board. Displays individual cells with letters, highlights
-/// for the main diagonal and drag feedback, and overlays drop targets on top of
-/// the board grid. The board listens to the `GameViewModel` for state and
-/// emits callbacks through drop delegates when pieces are dropped.
+/// for the main diagonal and drag feedback. Taps and drags resolve their
+/// starting cells against the same board frame, including corner targets.
 struct BoardView: View {
     @EnvironmentObject private var viewModel: GameViewModel
     @Environment(\.gameAccent) private var gameAccent
     /// Optional row index to highlight during the win animation. When non‑nil
     /// the specified row is tinted with the accent colour.
     var highlightRow: Int?
-    
+    @GestureState private var movingChip = false
 
     var body: some View {
         GeometryReader { geo in
@@ -25,19 +24,13 @@ struct BoardView: View {
             let gap: CGFloat = Self.gridGap(for: side)
             let cellSize: CGFloat = (side - gap * 5) / 6.0
 
-            ZStack {
-                // Grid + letters layer
-                GridLayer(cellSize: cellSize, gap: gap, highlightRow: highlightRow)
-                    .frame(width: side, height: side)
-                    .background(boardFrameReporter)
-                    .modifier(Shake(animatableData: CGFloat(viewModel.shakeTrigger)))
-
-                // Targets overlay layer (drag hit areas for placed chips)
-                TargetsOverlayLayer(cellSize: cellSize, gap: gap)
-            }
+            GridLayer(cellSize: cellSize, gap: gap, highlightRow: highlightRow)
             .frame(width: side, height: side)
+            .background(boardFrameReporter)
+            .modifier(Shake(animatableData: CGFloat(viewModel.shakeTrigger)))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text("Diagone board"))
+            .accessibilityValue((0..<6).map(viewModel.spokenRow).joined(separator: ". "))
             .accessibilityIdentifier("diagone-board")
             .contentShape(Rectangle())
             .highPriorityGesture(
@@ -47,6 +40,28 @@ struct BoardView: View {
                         viewModel.handleTap(at: cell)
                     }
             )
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                    .updating($movingChip) { _, moving, _ in moving = true }
+                    .onChanged { value in
+                        if viewModel.dragSourceTargetId == nil {
+                            let frame = viewModel.boardFrameGlobal
+                            let start = CGPoint(x: value.startLocation.x - frame.minX, y: value.startLocation.y - frame.minY)
+                            guard let cell = Self.cell(at: start, cellSize: cellSize, gap: gap),
+                                  let target = viewModel.engine.occupiedTargetId(containing: cell) else { return }
+                            viewModel.beginDraggingFromBoard(targetId: target, fingerGlobal: value.startLocation)
+                        }
+                        viewModel.updateDrag(globalLocation: value.location)
+                    }
+                    .onEnded { value in
+                        guard viewModel.dragSourceTargetId != nil else { return }
+                        viewModel.updateDrag(globalLocation: value.location)
+                        viewModel.finishDrag()
+                    }
+            )
+            .onChange(of: movingChip) { _, active in
+                if !active && viewModel.dragSourceTargetId != nil { viewModel.endDragging() }
+            }
             .background(
                 GeometryReader { proxy in
                     Color.clear.preference(key: BoardFrameKey.self,
@@ -159,6 +174,7 @@ fileprivate struct GridLayer: View {
         let engine = viewModel.engine
         let board  = engine.state.board
         let mainCells = Set(engine.state.mainDiagonal.cells)
+        let sourceCells = Set(engine.state.targets.first { $0.id == viewModel.dragSourceTargetId }?.cells ?? [])
         let hoverCells: Set<Cell> = {
             if let tid = viewModel.dragHoverTargetId,
                let t = engine.state.targets.first(where: { $0.id == tid }) {
@@ -177,7 +193,7 @@ fileprivate struct GridLayer: View {
                         let isMain = mainCells.contains(id)
                         let isHover = hoverCells.contains(id)
                         let isHighlighted = highlightRow == r
-                        let letter = board[r][c]
+                        let letter = sourceCells.contains(id) ? "" : board[r][c]
 
                         // NEW: baseline + per-step
                         let baseDelay = 0.02    // 20ms so no tile has 0 delay
@@ -194,88 +210,5 @@ fileprivate struct GridLayer: View {
                 }
             }
         }
-    }
-}
-
-fileprivate struct TargetsOverlayLayer: View {
-    @EnvironmentObject private var viewModel: GameViewModel
-    let cellSize: CGFloat
-    let gap: CGFloat
-    var body: some View {
-        ZStack {
-            ForEach(viewModel.engine.state.targets.sorted(by: { $0.length > $1.length }), id: \.id) { t in
-                DropTargetOverlay(target: t, cellSize: cellSize, gap: gap)
-                    .environmentObject(viewModel)
-            }
-        }
-    }
-}
-
-/// A view representing an invisible drag area over an occupied diagonal. Taps are
-/// resolved at the board level so empty target overlays never swallow them.
-fileprivate struct DropTargetOverlay: View {
-    let target: GameTarget
-    let cellSize: CGFloat
-    let gap: CGFloat
-    @EnvironmentObject var viewModel: GameViewModel
-    @State private var isDragging = false
-
-    private var isOccupied: Bool {
-        viewModel.engine.state.targets.first(where: { $0.id == target.id })?.pieceId != nil
-    }
-
-    var body: some View {
-        // Calculate bounding box for the diagonal. All diagonals run from top‑left
-        // to bottom‑right so width and height are equal to the number of cells.
-        let start = target.cells.first!
-        let length = CGFloat(target.length)
-        let pitch = cellSize + gap
-        let size = cellSize * length + gap * max(length - 1, 0)
-        // Position the overlay so that its top‑left corner aligns with the
-        // starting cell of the diagonal. `position` uses the centre point so we
-        // add half the size to both coordinates.
-        let centerX = pitch * CGFloat(start.col) + size / 2.0
-        let centerY = pitch * CGFloat(start.row) + size / 2.0
-        return Rectangle()
-            .fill(Color.clear)
-            .frame(width: size, height: size)
-            .position(x: centerX, y: centerY)
-            .contentShape({ () -> Path in
-                let cellSize = self.cellSize
-                let pitch = self.cellSize + self.gap
-                let start = self.target.cells.first!
-                var path = Path()
-                for cell in target.cells {
-                    let rect = CGRect(
-                        x: CGFloat(cell.col - start.col) * pitch,
-                        y: CGFloat(cell.row - start.row) * pitch,
-                        width: cellSize,
-                        height: cellSize
-                    ).insetBy(dx: cellSize * 0.12, dy: cellSize * 0.12)
-                    path.addRect(rect)
-                }
-                return path
-            }())
-            .zIndex(10)
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 10, coordinateSpace: .global)
-                    .onChanged { value in
-                        if isDragging {
-                            viewModel.updateDrag(globalLocation: value.location)
-                            return
-                        }
-                        guard isOccupied else { return }
-                        isDragging = true
-                        viewModel.beginDraggingFromBoard(targetId: target.id, fingerGlobal: value.location)
-                        viewModel.updateDrag(globalLocation: value.location)
-                    }
-                    .onEnded { _ in
-                        if isDragging {
-                            viewModel.finishDrag()
-                            isDragging = false
-                        }
-                    }
-            )
-            .allowsHitTesting(isOccupied || isDragging)
     }
 }

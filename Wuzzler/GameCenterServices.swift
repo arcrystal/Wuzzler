@@ -35,6 +35,18 @@ final class GameCenterService: NSObject, ObservableObject {
     @Published var friendsAuthorizationStatus: GKFriendsAuthorizationStatus?
     @Published var friendsErrorMessage: String?
 
+    struct GuestImport: Identifiable {
+        let id: String
+        let name: String
+    }
+
+    @Published private(set) var signedInPlayerID: String?
+    @Published var guestImport: GuestImport?
+    private lazy var progress = GameCenterProgress(
+        playerID: { Self.currentPlayerID },
+        submit: { score, player in await LeaderboardService.submit(score, for: player) },
+        report: { achievements, player in await Self.report(achievements, for: player) }
+    )
     private var accessPointRequestedVisible = true
 
     private lazy var dashboardDelegate = GameCenterDelegateProxy { [weak self] in
@@ -49,8 +61,63 @@ final class GameCenterService: NSObject, ObservableObject {
         SecurityPolicy.usesUITestGuest
     }
 
+    static var currentPlayerID: String? {
+        guard !SecurityPolicy.usesUITestGuest, !SecurityPolicy.usesUITestAuthentication,
+              GKLocalPlayer.local.isAuthenticated else { return nil }
+        let id = GKLocalPlayer.local.gamePlayerID
+        return id.isEmpty ? nil : id
+    }
+
+    var authenticatedPlayerID: String? { Self.currentPlayerID }
+
     var isAuthenticated: Bool {
-        usesUITestAuthentication || GKLocalPlayer.local.isAuthenticated
+        usesUITestAuthentication || (signedInPlayerID != nil && signedInPlayerID == authenticatedPlayerID)
+    }
+
+    func recordSolve(game: GameType, time: TimeInterval, date: Date, startedBy player: String?) {
+        guard !usesUITestAuthentication, !usesUITestGuest else { return }
+        progress.record(game: game, time: time, date: date, startedBy: player)
+        retryPending()
+    }
+
+    func retryPending() {
+        guard let player = authenticatedPlayerID else { return }
+        if progress.hasGuestResults, guestImport?.id != player {
+            guestImport = GuestImport(id: player, name: GKLocalPlayer.local.displayName)
+        }
+        Task { await progress.flush() }
+    }
+
+    func resolveGuestImport(_ request: GuestImport, share: Bool) {
+        guard request.id == authenticatedPlayerID else { return }
+        progress.resolveGuestResults(for: request.id, importResults: share)
+        guestImport = nil
+        retryPending()
+    }
+
+    private static func report(_ achievements: [WuzzlerAchievement], for player: String) async -> Bool {
+        guard player == currentPlayerID else { return false }
+        let reports = achievements.map { achievement in
+            let report = GKAchievement(identifier: achievement.rawValue)
+            report.percentComplete = 100
+            report.showsCompletionBanner = true
+            return report
+        }
+        do {
+            try await GKAchievement.report(reports)
+            return player == currentPlayerID
+        } catch {
+            return false
+        }
+    }
+
+    func refreshSession() {
+        guard !usesUITestAuthentication, !usesUITestGuest else { return }
+        if signedInPlayerID != authenticatedPlayerID {
+            handleAuthentication(viewController: nil, error: nil)
+        } else {
+            retryPending()
+        }
     }
 
     func authenticate() {
@@ -87,10 +154,10 @@ final class GameCenterService: NSObject, ObservableObject {
     }
 
     func refreshFriends() {
-        guard isAuthenticated else { return }
+        guard let player = authenticatedPlayerID else { return }
         GKLocalPlayer.local.loadFriendsAuthorizationStatus { [weak self] status, error in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.authenticatedPlayerID == player, self.signedInPlayerID == player else { return }
                 self.friendsAuthorizationStatus = status
                 if let error {
                     self.friendsErrorMessage = error.localizedDescription
@@ -105,10 +172,10 @@ final class GameCenterService: NSObject, ObservableObject {
     }
 
     func requestFriendsAccess() {
-        guard isAuthenticated else { return }
+        guard let player = authenticatedPlayerID else { return }
         GKLocalPlayer.local.loadFriends { [weak self] friends, error in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.authenticatedPlayerID == player, self.signedInPlayerID == player else { return }
                 if let error {
                     self.friendsErrorMessage = error.localizedDescription
                 }
@@ -141,13 +208,21 @@ final class GameCenterService: NSObject, ObservableObject {
         let controller = GKGameCenterViewController(
             leaderboardID: leaderboard.rawValue,
             playerScope: scope,
-            timeScope: .today
+            timeScope: .allTime
         )
         controller.gameCenterDelegate = dashboardDelegate
         presentation = GameCenterPresentation(viewController: controller)
     }
 
     private func handleAuthentication(viewController: UIViewController?, error: Error?) {
+        let player = authenticatedPlayerID
+        if player != signedInPlayerID {
+            friends = []
+            friendsAuthorizationStatus = nil
+            friendsErrorMessage = nil
+            guestImport = nil
+            signedInPlayerID = player
+        }
         if let viewController {
             presentation = GameCenterPresentation(viewController: viewController)
             authState = .authenticating
@@ -155,16 +230,14 @@ final class GameCenterService: NSObject, ObservableObject {
         }
 
         localPlayer = .local
-        if GKLocalPlayer.local.isAuthenticated {
+        if player != nil {
             authState = .authenticated
             presentation = nil
             configureAccessPoint()
             refreshFriends()
-            Task {
-                await LeaderboardService.shared.flushPendingSubmissions()
-                await AchievementService.shared.flushPendingReports()
-            }
+            retryPending()
         } else {
+            presentation = nil
             GKAccessPoint.shared.isActive = false
             friends = []
             friendsAuthorizationStatus = nil
@@ -178,9 +251,10 @@ final class GameCenterService: NSObject, ObservableObject {
     }
 
     private func loadFriends() {
+        guard let player = authenticatedPlayerID else { return }
         GKLocalPlayer.local.loadFriends { [weak self] friends, error in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.authenticatedPlayerID == player, self.signedInPlayerID == player else { return }
                 if let error {
                     self.friendsErrorMessage = error.localizedDescription
                 }
@@ -263,187 +337,71 @@ struct PendingLeaderboardScore: Codable, Hashable {
     }
 }
 
+extension PendingLeaderboardScore {
+    func isCurrent(on day: Date) -> Bool {
+        score > 0 && WuzzlerLeaderboard(rawValue: leaderboardID) != nil &&
+            dayKey == PuzzleDay.storageKey(for: day) && context == PuzzleDay.leaderboardContext(for: day)
+    }
+}
+
 @MainActor
-final class LeaderboardService: ObservableObject {
-    static let shared = LeaderboardService()
-
-    private let pendingKey = "game_center_pending_scores_v1"
-    private let submittedPrefix = "game_center_submitted_score"
-    private let defaults: UserDefaults
-    private let authenticationProvider: () -> Bool
-    private let injectedSubmitter: ((PendingLeaderboardScore) async -> Bool)?
-
-    init(
-        defaults: UserDefaults = .standard,
-        authenticationProvider: @escaping () -> Bool = { GKLocalPlayer.local.isAuthenticated },
-        submitter: ((PendingLeaderboardScore) async -> Bool)? = nil
-    ) {
-        self.defaults = defaults
-        self.authenticationProvider = authenticationProvider
-        self.injectedSubmitter = submitter
+enum LeaderboardService {
+    /// The four boards must all be daily UTC occurrences. A score's context
+    /// is metadata and cannot direct a submission to a previous occurrence.
+    nonisolated static func isActiveOccurrence(start: Date?, duration: TimeInterval, day: Date, now: Date) -> Bool {
+        guard let start, start == PuzzleDay.startOfDay(for: day), duration == 86_400 else { return false }
+        return now >= start && now < start.addingTimeInterval(duration)
     }
 
-    static func centiseconds(from time: TimeInterval) -> Int {
-        max(0, Int((time * 100).rounded()))
+    private static func activeBoard(id: String, day: Date, player: String) async throws -> GKLeaderboard {
+        let boards = try await GKLeaderboard.loadLeaderboards(IDs: [id])
+        guard !Task.isCancelled, GameCenterService.currentPlayerID == player,
+              let board = boards.first(where: { $0.baseLeaderboardID == id }),
+              board.type == .recurring,
+              isActiveOccurrence(start: board.startDate, duration: board.duration, day: day, now: Date())
+        else { throw BoardError.unavailable }
+        return board
     }
 
-    func submitDailySolve(game: GameType, time: TimeInterval, date: Date) {
-        guard PuzzleDay.isToday(date), time > 0 else { return }
-        let leaderboard = WuzzlerLeaderboard.daily(for: game)
-        submit(leaderboard: leaderboard, score: Self.centiseconds(from: time), date: date)
+    static func submit(_ score: PendingLeaderboardScore, for player: String) async -> Bool {
+        let day = PuzzleDay.today
+        guard score.isCurrent(on: day), GameCenterService.currentPlayerID == player else { return false }
+        do {
+            let board = try await activeBoard(id: score.leaderboardID, day: day, player: player)
+            guard !Task.isCancelled, GameCenterService.currentPlayerID == player,
+                  score.isCurrent(on: Date()) else { return false }
+            try await board.submitScore(score.score, context: score.context, player: GKLocalPlayer.local)
+            return GameCenterService.currentPlayerID == player
+        } catch {
+            return false
+        }
     }
 
-    func submitSweepIfComplete(on date: Date) {
-        guard PuzzleDay.isToday(date), let times = StreakManager.dailySweepFinishTimes(on: date) else { return }
-        let total = times.values.reduce(0, +)
-        submit(leaderboard: .sweepDaily, score: Self.centiseconds(from: total), date: date)
-    }
-
-    func loadEntries(for leaderboard: WuzzlerLeaderboard, audience: LeaderboardAudience) async throws -> [LeaderboardRow] {
-        let leaderboards = try await loadLeaderboards(ids: [leaderboard.rawValue])
-        guard let board = leaderboards.first else { return [] }
+    static func loadEntries(for leaderboard: WuzzlerLeaderboard, audience: LeaderboardAudience) async throws -> [LeaderboardRow] {
+        let day = PuzzleDay.today
+        guard let player = GameCenterService.currentPlayerID, day >= PuzzleDay.firstDay else { return [] }
+        let board = try await activeBoard(id: leaderboard.rawValue, day: day, player: player)
         let scope: GKLeaderboard.PlayerScope = audience == .friends ? .friendsOnly : .global
-        let entries = try await loadEntries(board: board, scope: scope)
+        let (_, entries, _) = try await board.loadEntries(for: scope, timeScope: .allTime, range: NSRange(location: 1, length: 25))
+        guard !Task.isCancelled, GameCenterService.currentPlayerID == player, day == PuzzleDay.today else { return [] }
         return entries.map { entry in
             LeaderboardRow(
                 id: "\(entry.player.gamePlayerID)-\(entry.rank)",
                 rank: entry.rank,
                 playerName: entry.player.displayName,
                 formattedScore: entry.formattedScore,
-                isLocalPlayer: entry.player.gamePlayerID == GKLocalPlayer.local.gamePlayerID
+                isLocalPlayer: entry.player.gamePlayerID == player
             )
         }
     }
 
-    func flushPendingSubmissions() async {
-        guard authenticationProvider() else { return }
-        let pending = Self.coalescedPendingScores(pendingSubmissions())
-        var remaining: [PendingLeaderboardScore] = []
-        for score in pending {
-            if hasSubmitted(score) {
-                continue
-            }
-            let success = await submitToGameCenter(score)
-            if success {
-                markSubmitted(score)
-            } else {
-                remaining.append(score)
-            }
-        }
-        savePending(remaining)
-    }
-
-    static func coalescedPendingScores(_ scores: [PendingLeaderboardScore]) -> [PendingLeaderboardScore] {
-        var bestByDay: [String: PendingLeaderboardScore] = [:]
-        for score in scores {
-            if let current = bestByDay[score.coalescingKey] {
-                if score.score < current.score {
-                    bestByDay[score.coalescingKey] = score
-                }
-            } else {
-                bestByDay[score.coalescingKey] = score
-            }
-        }
-        return bestByDay.values.sorted {
-            if $0.dayKey != $1.dayKey { return $0.dayKey < $1.dayKey }
-            return $0.leaderboardID < $1.leaderboardID
-        }
-    }
-
-    private func submit(leaderboard: WuzzlerLeaderboard, score: Int, date: Date) {
-        let pending = PendingLeaderboardScore(
-            leaderboardID: leaderboard.rawValue,
-            score: score,
-            context: PuzzleDay.leaderboardContext(for: date),
-            dayKey: PuzzleDay.storageKey(for: date)
-        )
-        guard !hasSubmitted(pending) else { return }
-
-        Task {
-            if authenticationProvider() {
-                if await submitToGameCenter(pending) {
-                    markSubmitted(pending)
-                } else {
-                    queue(pending)
-                }
-            } else {
-                queue(pending)
-            }
-        }
-    }
-
-    private func submitToGameCenter(_ pending: PendingLeaderboardScore) async -> Bool {
-        if let injectedSubmitter {
-            return await injectedSubmitter(pending)
-        }
-        return await withCheckedContinuation { continuation in
-            GKLeaderboard.submitScore(
-                pending.score,
-                context: pending.context,
-                player: GKLocalPlayer.local,
-                leaderboardIDs: [pending.leaderboardID]
-            ) { error in
-                continuation.resume(returning: error == nil)
-            }
-        }
-    }
-
-    private func loadLeaderboards(ids: [String]) async throws -> [GKLeaderboard] {
-        try await withCheckedThrowingContinuation { continuation in
-            GKLeaderboard.loadLeaderboards(IDs: ids) { leaderboards, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: leaderboards ?? [])
-                }
-            }
-        }
-    }
-
-    private func loadEntries(board: GKLeaderboard, scope: GKLeaderboard.PlayerScope) async throws -> [GKLeaderboard.Entry] {
-        try await withCheckedThrowingContinuation { continuation in
-            board.loadEntries(for: scope, timeScope: .today, range: NSRange(location: 1, length: 25)) { _, entries, _, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: entries ?? [])
-                }
-            }
-        }
-    }
-
-    private func queue(_ pending: PendingLeaderboardScore) {
-        var pendingScores = pendingSubmissions()
-        pendingScores.append(pending)
-        savePending(Self.coalescedPendingScores(pendingScores))
-    }
-
-    private func pendingSubmissions() -> [PendingLeaderboardScore] {
-        guard let data = defaults.data(forKey: pendingKey),
-              let pending = try? JSONDecoder().decode([PendingLeaderboardScore].self, from: data) else { return [] }
-        return pending
-    }
-
-    private func savePending(_ pending: [PendingLeaderboardScore]) {
-        if let data = try? JSONEncoder().encode(pending) {
-            defaults.set(data, forKey: pendingKey)
-        }
-    }
-
-    private func hasSubmitted(_ pending: PendingLeaderboardScore) -> Bool {
-        defaults.bool(forKey: submittedKey(for: pending))
-    }
-
-    private func markSubmitted(_ pending: PendingLeaderboardScore) {
-        defaults.set(true, forKey: submittedKey(for: pending))
-    }
-
-    private func submittedKey(for pending: PendingLeaderboardScore) -> String {
-        "\(submittedPrefix)_\(pending.leaderboardID)_\(pending.dayKey)"
+    private enum BoardError: LocalizedError {
+        case unavailable
+        var errorDescription: String? { "Today’s Game Center board is unavailable. Try again later." }
     }
 }
 
-enum WuzzlerAchievement: String, CaseIterable {
+enum WuzzlerAchievement: String, CaseIterable, Codable {
     case firstSolve = "wuzzler.achievement.first_solve"
     case firstDailySweep = "wuzzler.achievement.first_daily_sweep"
     case streak7 = "wuzzler.achievement.streak_7"
@@ -459,126 +417,5 @@ enum WuzzlerAchievement: String, CaseIterable {
         case .rhymeAGrams: return .firstRhymeAGrams
         case .tumblePuns: return .firstTumblePuns
         }
-    }
-}
-
-@MainActor
-final class AchievementService {
-    static let shared = AchievementService()
-
-    private let pendingKey = "game_center_pending_achievements_v1"
-    private let reportedPrefix = "game_center_reported_achievement"
-    private let defaults: UserDefaults
-    private let authenticationProvider: () -> Bool
-    private let injectedReporter: (([WuzzlerAchievement]) async -> Bool)?
-
-    init(
-        defaults: UserDefaults = .standard,
-        authenticationProvider: @escaping () -> Bool = { GKLocalPlayer.local.isAuthenticated },
-        reporter: (([WuzzlerAchievement]) async -> Bool)? = nil
-    ) {
-        self.defaults = defaults
-        self.authenticationProvider = authenticationProvider
-        self.injectedReporter = reporter
-    }
-
-    func reportDailySolve(game: GameType, date: Date) {
-        guard PuzzleDay.isToday(date) else { return }
-
-        var achievements: Set<WuzzlerAchievement> = [.firstSolve, .firstSolve(for: game)]
-        let info = StreakManager.streakInfo()
-        let gameStreak: Int
-        switch game {
-        case .diagone: gameStreak = info.diagoneStreak
-        case .rhymeAGrams: gameStreak = info.rhymeAGramsStreak
-        case .tumblePuns: gameStreak = info.tumblePunsStreak
-        }
-
-        if gameStreak >= 7 { achievements.insert(.streak7) }
-        if gameStreak >= 14 { achievements.insert(.streak14) }
-        if gameStreak >= 30 { achievements.insert(.streak30) }
-        if StreakManager.dailySweepFinishTimes(on: date) != nil {
-            achievements.insert(.firstDailySweep)
-        }
-
-        report(Array(achievements))
-    }
-
-    func flushPendingReports() async {
-        guard authenticationProvider() else { return }
-        let pending = pendingAchievements()
-        var remaining: [String] = []
-        for id in pending {
-            guard let achievement = WuzzlerAchievement(rawValue: id) else { continue }
-            if await reportToGameCenter([achievement]) {
-                markReported(achievement)
-            } else {
-                remaining.append(id)
-            }
-        }
-        savePending(remaining)
-    }
-
-    private func report(_ achievements: [WuzzlerAchievement]) {
-        let unreported = achievements.filter { !hasReported($0) }
-        guard !unreported.isEmpty else { return }
-
-        Task {
-            if authenticationProvider(), await reportToGameCenter(unreported) {
-                unreported.forEach(markReported)
-            } else {
-                queue(unreported)
-            }
-        }
-    }
-
-    private func reportToGameCenter(_ achievements: [WuzzlerAchievement]) async -> Bool {
-        if let injectedReporter {
-            return await injectedReporter(achievements)
-        }
-        let reports = achievements.map { achievement in
-            let report = GKAchievement(identifier: achievement.rawValue)
-            report.percentComplete = 100
-            report.showsCompletionBanner = true
-            return report
-        }
-
-        return await withCheckedContinuation { continuation in
-            GKAchievement.report(reports) { error in
-                continuation.resume(returning: error == nil)
-            }
-        }
-    }
-
-    private func queue(_ achievements: [WuzzlerAchievement]) {
-        var pending = pendingAchievements()
-        for achievement in achievements where !pending.contains(achievement.rawValue) && !hasReported(achievement) {
-            pending.append(achievement.rawValue)
-        }
-        savePending(pending)
-    }
-
-    private func pendingAchievements() -> [String] {
-        guard let data = defaults.data(forKey: pendingKey),
-              let pending = try? JSONDecoder().decode([String].self, from: data) else { return [] }
-        return pending
-    }
-
-    private func savePending(_ pending: [String]) {
-        if let data = try? JSONEncoder().encode(pending) {
-            defaults.set(data, forKey: pendingKey)
-        }
-    }
-
-    private func hasReported(_ achievement: WuzzlerAchievement) -> Bool {
-        defaults.bool(forKey: reportedKey(for: achievement))
-    }
-
-    private func markReported(_ achievement: WuzzlerAchievement) {
-        defaults.set(true, forKey: reportedKey(for: achievement))
-    }
-
-    private func reportedKey(for achievement: WuzzlerAchievement) -> String {
-        "\(reportedPrefix)_\(achievement.rawValue)"
     }
 }

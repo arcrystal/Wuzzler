@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct LeaderboardsView: View {
+    var isVisible = true
+    @State private var revision = 0
+    @State private var loadedID: String?
     @EnvironmentObject private var gameCenter: GameCenterService
 
     @State private var selectedLeaderboard: WuzzlerLeaderboard = .sweepDaily
@@ -10,7 +13,8 @@ struct LeaderboardsView: View {
     @State private var errorMessage: String?
 
     private var loadID: String {
-        "\(selectedLeaderboard.rawValue)-\(selectedAudience.rawValue)"
+        [selectedLeaderboard.rawValue, selectedAudience.rawValue, gameCenter.signedInPlayerID ?? "guest",
+         PuzzleDay.storageKey(for: PuzzleDay.today), String(isVisible), String(revision)].joined(separator: "|")
     }
 
     var body: some View {
@@ -35,9 +39,13 @@ struct LeaderboardsView: View {
             .scrollIndicators(.hidden)
             .background(Color.wuzzlerCanvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .task(id: loadID) {
-                await load(leaderboard: selectedLeaderboard, audience: selectedAudience)
+            .onReceive(NotificationCenter.default.publisher(for: .gameCenterRankingsDidChange)) { _ in
+                revision += 1
             }
+            .onReceive(NotificationCenter.default.publisher(for: .puzzleDayDidChange)) { _ in
+                revision += 1
+            }
+            .task(id: loadID) { await load() }
             .accessibilityIdentifier("friends-screen")
         }
     }
@@ -177,7 +185,7 @@ struct LeaderboardsView: View {
 
     @ViewBuilder
     private var rankingsContent: some View {
-        if isLoading {
+        if isLoading || loadedID != loadID {
             ProgressView("Loading rankings…")
                 .frame(maxWidth: .infinity, minHeight: 220)
         } else if let errorMessage {
@@ -189,7 +197,8 @@ struct LeaderboardsView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 Button("Retry") {
-                    Task { await load(leaderboard: selectedLeaderboard, audience: selectedAudience) }
+                    gameCenter.retryPending()
+                    revision += 1
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -226,27 +235,21 @@ struct LeaderboardsView: View {
     }
 
     @MainActor
-    private func load(leaderboard: WuzzlerLeaderboard, audience: LeaderboardAudience) async {
-        guard gameCenter.isAuthenticated else {
-            rows = []
-            errorMessage = nil
-            isLoading = false
-            return
-        }
+    private func load() async {
+        let requested = loadID
+        rows = []
+        errorMessage = nil
+        loadedID = requested
+        isLoading = false
+        guard isVisible, gameCenter.isAuthenticated else { return }
 
         isLoading = true
-        errorMessage = nil
         do {
-            let result = try await LeaderboardService.shared.loadEntries(for: leaderboard, audience: audience)
-            guard !Task.isCancelled,
-                  leaderboard == selectedLeaderboard,
-                  audience == selectedAudience else { return }
+            let result = try await LeaderboardService.loadEntries(for: selectedLeaderboard, audience: selectedAudience)
+            guard !Task.isCancelled, requested == loadID else { return }
             rows = result
         } catch {
-            guard !Task.isCancelled,
-                  leaderboard == selectedLeaderboard,
-                  audience == selectedAudience else { return }
-            rows = []
+            guard !Task.isCancelled, requested == loadID else { return }
             errorMessage = error.localizedDescription
         }
         isLoading = false

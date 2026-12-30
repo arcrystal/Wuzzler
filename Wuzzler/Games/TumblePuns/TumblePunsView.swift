@@ -40,9 +40,11 @@ struct TumblePunsGameView: View {
                 }
 
                 GeometryReader { contentGeo in
-                    focusContent(size: contentGeo.size)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
+                    ScrollView {
+                        focusContent(size: contentGeo.size)
+                            .frame(maxWidth: .infinity, minHeight: contentGeo.size.height)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
                 }
 
                 keyboardView
@@ -75,7 +77,8 @@ struct TumblePunsGameView: View {
             }
         }
         .padding(3)
-        .frame(width: 190, height: 36)
+        .frame(maxWidth: 280, minHeight: 44, maxHeight: 48)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .background(Color.boardCell, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.gridLine, lineWidth: 1))
         .accessibilityIdentifier("tumble-stage-switcher")
@@ -142,14 +145,14 @@ struct TumblePunsGameView: View {
         let rawAnswerCellWidth = (
             availableSize.width - CGFloat(max(word.solution.count - 1, 0)) * answerSpacing
         ) / CGFloat(max(word.solution.count, 1))
-        let answerCellWidth = min(availableSize.width > 300 ? 36 : 30, max(15, rawAnswerCellWidth))
+        let answerCellWidth = min(availableSize.width > 300 ? 36 : 30, max(6, rawAnswerCellWidth))
         let answerCellHeight = min(availableSize.width > 300 ? 40 : 34, max(27, answerCellWidth * 1.35))
         let wheelSize = min(
             availableSize.width,
             max(112, availableSize.height - answerCellHeight - 5),
             availableSize.width > 300 ? 340 : 220
         )
-        let wheelTileSize = min(60, max(29, wheelSize * 0.245))
+        let wheelTileSize = min(60, wheelSize * 0.255, wheelSize * 2.4 / CGFloat(letterCount))
         let wheelRadius = max(0, (wheelSize - wheelTileSize) / 2 - 1)
 
         return VStack(spacing: 5) {
@@ -159,7 +162,7 @@ struct TumblePunsGameView: View {
                     let angle = Angle(degrees: Double(position) * (360.0 / Double(letterCount)) - 90)
 
                     Text(String(letter))
-                        .font(.system(size: max(17, wheelTileSize * 0.56), weight: .bold, design: .rounded))
+                        .font(.system(size: wheelTileSize * 0.56, weight: .bold, design: .rounded))
                         .foregroundColor(.primary)
                         .lineLimit(1)
                         .frame(width: wheelTileSize, height: wheelTileSize)
@@ -207,6 +210,7 @@ struct TumblePunsGameView: View {
                         .font(.system(size: min(20, max(15, answerCellWidth * 0.82)), weight: .bold, design: .rounded))
                         .foregroundColor(.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.45)
                         .frame(width: answerCellWidth, height: answerCellHeight)
                         .background(
                             RoundedRectangle(cornerRadius: 4, style: .continuous)
@@ -233,7 +237,11 @@ struct TumblePunsGameView: View {
                     viewModel.selectWord(index)
                 }
             }
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("Word \(index + 1) answer")
+            .accessibilityValue(viewModel.wordAnswers[index].isEmpty ? "Empty" : viewModel.wordAnswers[index])
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { viewModel.selectWord(index) }
         }
         .frame(width: availableSize.width, height: availableSize.height)
         .contentShape(Rectangle())
@@ -286,8 +294,8 @@ struct TumblePunsGameView: View {
                 Text(shadedLetters)
                     .font(.system(size: compact ? 19 : 22, weight: .bold, design: .monospaced))
                     .foregroundStyle(gameAccent)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack {
@@ -325,7 +333,9 @@ struct TumblePunsGameView: View {
                     viewModel.selectFinalAnswer()
                 }
             }
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("Final answer")
+            .accessibilityValue(viewModel.finalAnswer.isEmpty ? "Empty" : viewModel.finalAnswer)
             .accessibilityIdentifier("tumble-final-answer")
         }
         .padding(.horizontal, horizontalPadding)

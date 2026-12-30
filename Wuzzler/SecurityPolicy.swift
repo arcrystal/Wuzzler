@@ -6,6 +6,14 @@ enum SecurityPolicy {
     static let privacyURL = URL(string: "https://arcrystal.github.io/Wuzzler/privacy/")!
     static let maximumPuzzleManifestBytes = 2 * 1024 * 1024
 
+    static var isUnitTestHost: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil && NSClassFromString("XCTestCase") != nil
+        #else
+        return false
+        #endif
+    }
+
     static var usesUITestAuthentication: Bool {
         #if DEBUG
         return hasLaunchArgument("-WuzzlerUITestAuthenticated")
@@ -16,7 +24,7 @@ enum SecurityPolicy {
 
     static var usesUITestGuest: Bool {
         #if DEBUG
-        return hasLaunchArgument("-WuzzlerUITestGuest")
+        return isUnitTestHost || hasLaunchArgument("-WuzzlerUITestGuest")
         #else
         return false
         #endif
@@ -25,6 +33,14 @@ enum SecurityPolicy {
     static var shouldResetUITestState: Bool {
         #if DEBUG
         return hasLaunchArgument("-WuzzlerUITestResetState")
+        #else
+        return false
+        #endif
+    }
+
+    static var usesUITestSchedule: Bool {
+        #if DEBUG
+        return shouldResetUITestState || uiTestDay != nil
         #else
         return false
         #endif
@@ -97,6 +113,12 @@ enum SecurityPolicy {
     }
 
     #if DEBUG
+    static let uiTestDay: Date? = {
+        guard usesUITestGuest || usesUITestAuthentication,
+              let key = launchArgumentValue(after: "-WuzzlerUITestDay") else { return nil }
+        return PuzzleDay.date(fromStorageKey: key)
+    }()
+
     private static func hasLaunchArgument(_ argument: String) -> Bool {
         ProcessInfo.processInfo.arguments.contains(argument)
     }

@@ -68,7 +68,7 @@ final class DiagoneInteractionTests: XCTestCase {
     }
 
     private func makeStartedViewModel() throws -> GameViewModel {
-        let launchDate = try XCTUnwrap(PuzzleDay.date(fromStorageKey: "2026-06-01"))
+        let launchDate = try XCTUnwrap(PuzzleDay.date(fromStorageKey: "2027-01-01"))
         let viewModel = GameViewModel(puzzleDate: launchDate, countsTowardStats: false)
         viewModel.startGame()
         return viewModel

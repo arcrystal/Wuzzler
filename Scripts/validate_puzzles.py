@@ -7,15 +7,18 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DATE_FORMAT = "%m/%d/%Y"
 ISO_FORMAT = "%Y-%m-%d"
-LETTERS_RE = re.compile(r"^[A-Z]+$")
+FIRST_DAY = date(2027, 1, 1)
+LETTERS_RE = re.compile(r"[A-Za-z]+")
+ANSWER_RE = re.compile(r"[A-Za-z](?:[A-Za-z -]{0,38}[A-Za-z])?")
 
 
 def load_json(path: Path):
@@ -25,9 +28,19 @@ def load_json(path: Path):
 
 def parse_date(key: str, errors: list[str], source: str) -> None:
     try:
-        datetime.strptime(key, DATE_FORMAT)
+        parsed = datetime.strptime(key, DATE_FORMAT).date()
+        if parsed.strftime(DATE_FORMAT) != key or parsed < FIRST_DAY:
+            raise ValueError()
     except ValueError:
-        errors.append(f"{source}: invalid date key {key!r}; expected MM/DD/YYYY")
+        errors.append(f"{source}: expected MM/DD/YYYY on or after {FIRST_DAY}, got {key!r}")
+
+
+def load_map(path: Path, errors: list[str]) -> dict:
+    data = load_json(path)
+    if not isinstance(data, dict):
+        errors.append(f"{path.name}: expected an object keyed by date")
+        return {}
+    return data
 
 
 def letters_only(value: str) -> str:
@@ -35,7 +48,7 @@ def letters_only(value: str) -> str:
 
 
 def validate_diagone(path: Path, errors: list[str]) -> set[str]:
-    data = load_json(path)
+    data = load_map(path, errors)
     keys = set(data)
     for key, words in data.items():
         parse_date(key, errors, "Diagone")
@@ -43,13 +56,13 @@ def validate_diagone(path: Path, errors: list[str]) -> set[str]:
             errors.append(f"Diagone {key}: expected exactly six row words")
             continue
         for index, word in enumerate(words, start=1):
-            if not isinstance(word, str) or len(word) != 6 or not LETTERS_RE.match(word.upper()):
+            if not isinstance(word, str) or len(word) != 6 or not LETTERS_RE.fullmatch(word):
                 errors.append(f"Diagone {key}: row {index} must be a six-letter A-Z word")
     return keys
 
 
 def validate_rhymeagrams(path: Path, errors: list[str]) -> set[str]:
-    data = load_json(path)
+    data = load_map(path, errors)
     keys = set(data)
     expected_row_lengths = [1, 3, 5, 7]
     for key, puzzle in data.items():
@@ -59,14 +72,17 @@ def validate_rhymeagrams(path: Path, errors: list[str]) -> set[str]:
         if not isinstance(letters, list) or [len(str(row)) for row in letters] != expected_row_lengths:
             errors.append(f"RhymeAGrams {key}: letters must have row lengths 1, 3, 5, 7")
             continue
-        if not all(isinstance(row, str) and LETTERS_RE.match(row.upper()) for row in letters):
+        if not all(isinstance(row, str) and LETTERS_RE.fullmatch(row) for row in letters):
             errors.append(f"RhymeAGrams {key}: letter rows must contain only A-Z")
+            continue
         if not isinstance(solutions, list) or len(solutions) != 4:
             errors.append(f"RhymeAGrams {key}: expected exactly four solutions")
             continue
-        if not all(isinstance(word, str) and len(word) == 4 and LETTERS_RE.match(word.upper()) for word in solutions):
+        if not all(isinstance(word, str) and len(word) == 4 and LETTERS_RE.fullmatch(word) for word in solutions):
             errors.append(f"RhymeAGrams {key}: each solution must be a four-letter A-Z word")
             continue
+        if len({word.upper() for word in solutions}) != 4:
+            errors.append(f"RhymeAGrams {key}: solutions must be distinct")
         displayed = Counter("".join(row.upper() for row in letters))
         solved = Counter("".join(word.upper() for word in solutions))
         if displayed != solved:
@@ -75,13 +91,17 @@ def validate_rhymeagrams(path: Path, errors: list[str]) -> set[str]:
 
 
 def validate_tumblepuns(path: Path, errors: list[str]) -> set[str]:
-    data = load_json(path)
+    data = load_map(path, errors)
     keys = set(data)
     for key, puzzle in data.items():
         parse_date(key, errors, "TumblePuns")
         if not isinstance(puzzle, dict):
             errors.append(f"TumblePuns {key}: puzzle must be an object")
             continue
+        clue = puzzle.get("definition")
+        if (not isinstance(clue, str) or not clue.strip() or len(clue) > 180
+                or any(unicodedata.category(c) in {"Cc", "Cf"} for c in clue)):
+            errors.append(f"TumblePuns {key}: expected a nonblank clue of up to 180 characters without controls")
         words = puzzle.get("words")
         if not isinstance(words, list) or len(words) != 4:
             errors.append(f"TumblePuns {key}: expected exactly four words")
@@ -91,23 +111,26 @@ def validate_tumblepuns(path: Path, errors: list[str]) -> set[str]:
             solution = word.get("solution") if isinstance(word, dict) else None
             shaded = word.get("shadedIndices") if isinstance(word, dict) else None
             scrambled = word.get("scrambled") if isinstance(word, dict) else None
-            if not isinstance(solution, str) or not LETTERS_RE.match(solution.upper()):
-                errors.append(f"TumblePuns {key}: word {word_index} needs an A-Z solution")
+            if not isinstance(solution, str) or not 2 <= len(solution) <= 16 or not LETTERS_RE.fullmatch(solution):
+                errors.append(f"TumblePuns {key}: word {word_index} needs a 2-16 letter A-Z solution")
                 continue
-            if scrambled is not None and Counter(scrambled.upper()) != Counter(solution.upper()):
+            if scrambled is not None and (not isinstance(scrambled, str) or not LETTERS_RE.fullmatch(scrambled)
+                                          or Counter(scrambled.upper()) != Counter(solution.upper())):
                 errors.append(f"TumblePuns {key}: word {word_index} scrambled letters do not match solution")
             if not isinstance(shaded, list) or not shaded:
                 errors.append(f"TumblePuns {key}: word {word_index} needs shadedIndices")
                 continue
+            seen = set()
             for shaded_index in shaded:
-                if not isinstance(shaded_index, int) or not 1 <= shaded_index <= len(solution):
+                if type(shaded_index) is not int or not 1 <= shaded_index <= len(solution) or shaded_index in seen:
                     errors.append(f"TumblePuns {key}: word {word_index} has invalid shaded index {shaded_index!r}")
                     continue
+                seen.add(shaded_index)
                 shaded_letters.append(solution.upper()[shaded_index - 1])
 
         answer = puzzle.get("answer")
-        if not isinstance(answer, str) or not letters_only(answer):
-            errors.append(f"TumblePuns {key}: answer must contain letters")
+        if not isinstance(answer, str) or not ANSWER_RE.fullmatch(answer):
+            errors.append(f"TumblePuns {key}: invalid answer (up to 40 letters with internal spaces or hyphens)")
             continue
         if Counter(shaded_letters) != Counter(letters_only(answer)):
             errors.append(f"TumblePuns {key}: shaded letters do not match answer letters exactly")
@@ -140,7 +163,7 @@ def require_future_coverage(
     if minimum_future_days < 0:
         errors.append("--minimum-future-days must be zero or greater")
         return
-    start = today or datetime.now(timezone.utc).date()
+    start = max(FIRST_DAY, today or datetime.now(timezone.utc).date())
     for offset in range(minimum_future_days + 1):
         required = (start + timedelta(days=offset)).strftime(DATE_FORMAT)
         for game, keys in keys_by_game.items():
@@ -154,7 +177,7 @@ def main() -> int:
     parser.add_argument(
         "--minimum-future-days",
         type=int,
-        help="Require continuous UTC puzzle coverage from today through this many days ahead.",
+        help="Require continuous UTC coverage from launch or today, whichever is later, through this many days ahead.",
     )
     args = parser.parse_args()
 

@@ -18,13 +18,13 @@ struct DiagoneLoadingView: View {
             ),
             TutorialStep(
                 icon: "hand.draw",
-                title: "Drag & Drop",
-                description: "Drag chips from the tray onto the board. Each chip fills a diagonal of matching length."
+                title: "Place a Chip",
+                description: "Drag a chip to a matching diagonal, or tap it to choose an upper or lower position."
             ),
             TutorialStep(
                 icon: "arrow.uturn.backward",
                 title: "Rearrange Freely",
-                description: "Drag a placed chip to a different diagonal, or drag it off the board to remove it."
+                description: "Tap a placed chip to return it. The Chip positions button lets you move chips and read the rows without dragging."
             ),
             TutorialStep(
                 icon: "character.textbox",
@@ -35,7 +35,7 @@ struct DiagoneLoadingView: View {
     }
 
     var body: some View {
-        VStack(spacing: 28) {
+        VStack(spacing: 20) {
             HStack {
                 Button(action: onBack) {
                     Label("Back", systemImage: "chevron.backward")
@@ -46,7 +46,7 @@ struct DiagoneLoadingView: View {
             }
             .padding(.horizontal, 20)
 
-            Spacer(minLength: 80)
+            Spacer(minLength: 12)
             DiagoneIconView(size: 80)
 
             VStack(spacing: 12) {
@@ -75,7 +75,8 @@ struct DiagoneLoadingView: View {
             }
             .padding(.bottom, 24)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .scrollIfNeeded()
+        .accessibilityHidden(showTutorial)
         .background(Color(UIColor.systemGray6))
         .navigationBarTitleDisplayMode(.inline)
         .overlay {

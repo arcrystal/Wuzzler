@@ -23,19 +23,15 @@ final class TumblePunsViewModel: GameFlowViewModel {
         return lastDelay + 0.50
     }
 
-    init(puzzleDate: Date = Date(), countsTowardStats: Bool? = nil) {
+    init(puzzleDate: Date = PuzzleDay.today, countsTowardStats: Bool? = nil,
+         currentDay: @escaping () -> Date = { PuzzleDay.today }) {
         let puzzle = TumblePunsPuzzleLibrary.loadPuzzle(for: puzzleDate)
         self.engine = TumblePunsEngine(puzzle: puzzle)
-        super.init(storageKeyPrefix: "tumblepuns", gameType: .tumblePuns, puzzleDate: puzzleDate, countsTowardStats: countsTowardStats)
+        super.init(storageKeyPrefix: "tumblepuns", gameType: .tumblePuns, puzzleDate: puzzleDate,
+                   countsTowardStats: countsTowardStats, currentDay: currentDay)
 
-        // Restore game state if meta indicates we started this puzzle
-        if started, let data = loadSavedState(),
-           let savedState = try? JSONDecoder().decode(TumblePunsState.self, from: data) {
-            self.engine = TumblePunsEngine(puzzle: puzzle, state: savedState)
-            self.wordAnswers = savedState.wordAnswers
-            self.finalAnswer = savedState.finalAnswer
-            self.selectedWordIndex = savedState.selectedWordIndex
-            self.isFinalAnswerSelected = savedState.isFinalAnswerSelected
+        if started, let data = loadSavedState() {
+            _ = restoreGameState(from: data)
         }
     }
 
@@ -85,7 +81,14 @@ final class TumblePunsViewModel: GameFlowViewModel {
     }
 
     override func restoreGameState(from data: Data) -> Bool {
-        guard let state = try? JSONDecoder().decode(TumblePunsState.self, from: data) else { return false }
+        guard let state = try? JSONDecoder().decode(TumblePunsState.self, from: data),
+              state.wordAnswers.count == 4,
+              state.selectedWordIndex.map({ state.wordAnswers.indices.contains($0) }) ?? true,
+              state.finalAnswer.count <= puzzle.answerPattern.filter({ $0 == "_" }).count,
+              state.finalAnswer.isEmpty || PuzzleContentService.isLettersOnly(state.finalAnswer),
+              zip(state.wordAnswers, puzzle.words).allSatisfy({ answer, word in
+                  answer.isEmpty || (answer.count <= word.solution.count && PuzzleContentService.isLettersOnly(answer))
+              }) else { return false }
         engine = TumblePunsEngine(puzzle: engine.puzzle, state: state)
         wordAnswers = state.wordAnswers
         finalAnswer = state.finalAnswer
@@ -97,6 +100,7 @@ final class TumblePunsViewModel: GameFlowViewModel {
     // MARK: - Game Actions
 
     func selectWord(_ index: Int?) {
+        guard index.map({ wordAnswers.indices.contains($0) }) ?? true else { return }
         selectedWordIndex = index
         isFinalAnswerSelected = false
         engine.selectWord(index)
@@ -110,6 +114,7 @@ final class TumblePunsViewModel: GameFlowViewModel {
     }
 
     func clearFinalAnswer() {
+        guard !finished else { return }
         engine.clearFinalAnswer()
         finalAnswer = engine.state.finalAnswer
         selectFinalAnswer()
@@ -117,6 +122,7 @@ final class TumblePunsViewModel: GameFlowViewModel {
     }
 
     func typeKey(_ key: String) {
+        guard !finished else { return }
         engine.appendLetter(key)
         wordAnswers = engine.state.wordAnswers
         finalAnswer = engine.state.finalAnswer
@@ -126,6 +132,7 @@ final class TumblePunsViewModel: GameFlowViewModel {
     }
 
     func deleteKey() {
+        guard !finished else { return }
         engine.deleteLetter()
         wordAnswers = engine.state.wordAnswers
         finalAnswer = engine.state.finalAnswer
@@ -134,6 +141,7 @@ final class TumblePunsViewModel: GameFlowViewModel {
     }
 
     func clearWord(at index: Int) {
+        guard !finished else { return }
         engine.clearWord(at: index)
         wordAnswers = engine.state.wordAnswers
         selectWord(index)
@@ -225,17 +233,7 @@ final class TumblePunsViewModel: GameFlowViewModel {
     /// The letters currently entered in the shaded cells. This is the letter
     /// bank shown on the clue stage, whether or not every word is correct yet.
     var enteredShadedLetters: String {
-        var letters = ""
-        for (index, word) in engine.puzzle.words.enumerated() {
-            let answer = wordAnswers[index]
-            for shadedIndex in word.shadedIndices {
-                let offset = shadedIndex - 1
-                guard offset >= 0, offset < answer.count else { continue }
-                let answerIndex = answer.index(answer.startIndex, offsetBy: offset)
-                letters.append(answer[answerIndex])
-            }
-        }
-        return letters
+        zip(puzzle.words, wordAnswers).map { $0.shadedLetters(in: $1) }.joined()
     }
 
     var puzzle: TumblePunsPuzzle {
