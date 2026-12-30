@@ -135,6 +135,9 @@ import sys
 from pathlib import Path
 
 root, app = map(Path, sys.argv[1:])
+privacy = plistlib.loads((app / "PrivacyInfo.xcprivacy").read_bytes())
+if privacy != plistlib.loads((root / "Wuzzler/PrivacyInfo.xcprivacy").read_bytes()):
+    raise SystemExit("Archived privacy manifest differs from source")
 info = plistlib.loads((app / "Info.plist").read_bytes())
 if "UILaunchScreen" not in info and not info.get("UILaunchStoryboardName"):
     raise SystemExit("Missing launch screen")

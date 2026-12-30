@@ -69,7 +69,7 @@ final class SecurityHardeningTests: XCTestCase {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "ITSAppUsesNonExemptEncryption") as? Bool, false)
     }
 
-    func testPrivacyManifestDeclaresNoTrackingOrCollectionAndApprovedDefaultsReason() throws {
+    func testPrivacyManifestMatchesGameCenterAndHostingWithoutTracking() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
         let data = try Data(contentsOf: url)
         let manifest = try XCTUnwrap(
@@ -78,7 +78,21 @@ final class SecurityHardeningTests: XCTestCase {
 
         XCTAssertEqual(manifest["NSPrivacyTracking"] as? Bool, false)
         XCTAssertEqual((manifest["NSPrivacyTrackingDomains"] as? [String])?.count, 0)
-        XCTAssertEqual((manifest["NSPrivacyCollectedDataTypes"] as? [[String: Any]])?.count, 0)
+        let declarations = try XCTUnwrap(manifest["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+        let expected: Set<String> = [
+            "NSPrivacyCollectedDataTypeGameplayContent",
+            "NSPrivacyCollectedDataTypeUserID",
+            "NSPrivacyCollectedDataTypeOtherDataTypes"
+        ]
+        XCTAssertEqual(declarations.count, expected.count)
+        XCTAssertEqual(Set(declarations.compactMap { $0["NSPrivacyCollectedDataType"] as? String }), expected)
+        for declaration in declarations {
+            XCTAssertEqual(declaration["NSPrivacyCollectedDataTypeLinked"] as? Bool, true)
+            XCTAssertEqual(declaration["NSPrivacyCollectedDataTypeTracking"] as? Bool, false)
+            XCTAssertEqual(declaration["NSPrivacyCollectedDataTypePurposes"] as? [String], [
+                "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ])
+        }
 
         let accessedTypes = try XCTUnwrap(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
         let defaultsDeclaration = try XCTUnwrap(
